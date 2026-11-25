@@ -280,7 +280,7 @@ console.log('\n=== CRT-B1 getRange de customsearch_l598_transaction_det_ret ==='
 
 console.log('\n=== CRT-A9 setearDetalleRetencionJson (guard antes de indexOf) ===');
 {
-  // HEAD = antes, WORKTREE = despues. Con datos completos el JSON debe ser identico; con una columna nula, antes no se setea.
+  // antes a510ca7~1, despues a510ca7. Con datos completos el JSON debe ser identico; con una columna nula, antes no se setea.
   const completa = ['101', 'FAC-1', '01/11/2026', 'IRPF', '.07', '1000.00', '-,5', '1000', 'UYU', '1', 'COD'];
   const conNulo = completa.map((v, i) => (i === 2 ? null : v));
   const escenarios = [['datos completos (con ".07" y "-,5")', [completa]], ['columna 2 nula (MAX sin fecha)', [completa, conNulo]], ['columna 10 nula (fuera de 0..9)', [completa.map((v, i) => (i === 10 ? null : v))]]];
@@ -293,7 +293,7 @@ console.log('\n=== CRT-A9 setearDetalleRetencionJson (guard antes de indexOf) ==
       const { t, logs } = cargar('crt', rev, ['setearDetalleRetencionJson'], injCrt({ record, search }));
       t.setearDetalleRetencionJson('edit', 'vendorbill', 9);
       return json + (logs.length ? ' | error: ' + logs[0].slice(-40) : ''); };
-    const a = r('HEAD'), d = r('WORKTREE');
+    const a = r('a510ca7~1'), d = r('a510ca7');
     console.log(' ' + nombre + (a === d ? '  [IGUAL]' : '  [CAMBIA]'));
     console.log('   antes  :', a); console.log('   despues:', d);
   }

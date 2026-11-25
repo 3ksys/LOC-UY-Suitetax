@@ -196,3 +196,12 @@ Estado ANTES: SIN INFORMAR A DGI, 09/11/2026, proveedor "a proveedor 12", USD. *
 - **Subido a la cuenta (11/11/2026):** archivo 15573, 133.549 → 133.883 bytes (igual al local). Se comprobó en el contenido publicado la presencia de A4, A5, B1 y U1, y que ya no queda ningún `end: 1000` en las lecturas de la búsqueda.
 - **Riesgos abiertos:** (a) A4 cambia el flujo automático de las subsidiarias sin configuración; (b) ~~B1 en `beforeLoad` depende de si la búsqueda devuelve más de una fila~~: verificado el 11/11/2026, la SS id 20 está agrupada por Internal ID (una fila por transacción), así que B1 no cambia el comportamiento; (c) nada se probó en la cuenta (búsqueda guardada id 20 desalineada).
 - **Pendiente de decisión:** agregar "script" al título de `customsearch_l598_transaction_det_ret` (recomendación de Desarrollo; es un cambio en la cuenta).
+
+## CRT-A9 y limpieza de CRT-B1 — 2026-11-25
+
+- **Cambio (`a510ca7`):** según lo aprobado por Producto en el Tablero.
+  - **CRT-A9:** en `setearDetalleRetencionJson`, `value = value ? String(value) : ""` antes del `indexOf`, solo en las columnas 0..9 (las únicas que llaman `indexOf`). No cambia la estructura del JSON.
+  - **CRT-B1:** se quitaron del script las lecturas comentadas de `columns[16]` (CUENTA ACREEDOR) y `columns[27]` (FECHA DE VENCIMIENTO). La búsqueda guardada no se toca: el acceso sigue siendo por posición.
+- **Validación:** `tools/arnes-grupo-a.js`, sección CRT-A9 (antes `a510ca7~1`, después `a510ca7`). Datos completos: JSON idéntico. Columna 2 nula: antes `TypeError` y el campo quedaba sin setear; ahora se setea con `"col2": ""`. Columna 10 nula: igual.
+- **Observación (comportamiento previo, sin cambiar):** un valor `"-,5"` se guarda como `"0-,5"`, porque el `"0"` se antepone al signo. Producto pidió no cambiar el armado del JSON.
+- **Pendiente:** subir a la cuenta y validar con un Resguardo real que el JSON salga igual que hoy.
