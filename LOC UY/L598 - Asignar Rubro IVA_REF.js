@@ -63,10 +63,11 @@
  *
  * Fuera de este refactor, con motivo:
  *   B4  SS -> SuiteQL/Workbooks: 🔴, requiere aprobación de Tekiio.
- *   B5  usar el `.array` de searchSavedPro: ese array se indexa por NOMBRE de
- *       columna y este script lee por POSICIÓN; sin la definición de las 2 SS
- *       (duda abierta #5) no se puede mapear con garantía. Además `.array`
- *       transforma valores multi-select (toma [0].value), que getValue no hace.
+ *   B5  APLICADO 2026-11-25 (aprobado por Producto y Desarrollo): getRubrosIVA
+ *       usa el `.array` de searchSavedPro. La clave de cada columna se toma de
+ *       columns[posicion].name, válido porque Producto confirmó que las 2 SS
+ *       tienen 4 columnas planas (sin join ni fórmula). Si una columna pasara a
+ *       ser multi-select, `.array` tomaría [0].value (getValue no lo hacía).
  *   A1-A6 — registro de aprobaciones.
  * ============================================================================
  */
@@ -535,30 +536,27 @@ define(
                     log.error(proceso, objetoRespuesta.mensaje);
                 } else {
 
-                    const resultSet = objResultSet.objRsponseFunction.result;
-                    const resultSearch = objResultSet.objRsponseFunction.search;
+                    // ARI-B5: searchSavedPro ya materializa las filas en `.array` (armarArreglosSS);
+                    // se usa ese array en lugar de volver a leer cada celda con getValue.
+                    // Las 2 SS tienen 4 columnas planas (sin join ni formula, confirmado por Producto),
+                    // asi que armarArreglosSS las indexa por columns[j].name: la clave se toma de la
+                    // misma posicion que antes, sin depender de los ids de los campos.
+                    const filas = objResultSet.objRsponseFunction.array;
+                    const columnas = objResultSet.objRsponseFunction.search.columns;
 
-                    if ((!utilities.isEmpty(resultSet)) && (resultSet.length > 0)) {
-                        for (let i = 0; i < resultSet.length; i++) {
-
-                            objetoRespuesta.results[i] = {};
-
-                            objetoRespuesta.results[i].idFieldKey = resultSet[i].getValue({
-                                name: resultSearch.columns[COLUMNAS_SS_RUBROS.ID_CLAVE]
-                            });
-
-                            objetoRespuesta.results[i].nombre = resultSet[i].getValue({
-                                name: resultSearch.columns[COLUMNAS_SS_RUBROS.NOMBRE]
-                            });
-
-                            objetoRespuesta.results[i].idRubroIVA = resultSet[i].getValue({
-                                name: resultSearch.columns[COLUMNAS_SS_RUBROS.RUBRO_IVA]
-                            });
-
-                            objetoRespuesta.results[i].rubroIVAEquivalente = resultSet[i].getValue({
-                                name: resultSearch.columns[COLUMNAS_SS_RUBROS.RUBRO_EQUIVALENTE]
-                            });
-                        }
+                    if (!Array.isArray(filas)) {
+                        // armarArreglosSS fallo (ya registro RARR001): se informa como error, sin resultados.
+                        objetoRespuesta.error = true;
+                        objetoRespuesta.mensaje = 'Error armando el array de searchSavedPro - ' + idSavedSearch;
+                        log.error(proceso, objetoRespuesta.mensaje);
+                    } else {
+                        const clave = (posicion) => columnas[posicion].name;
+                        objetoRespuesta.results = filas.map((fila) => ({
+                            idFieldKey: fila[clave(COLUMNAS_SS_RUBROS.ID_CLAVE)],
+                            nombre: fila[clave(COLUMNAS_SS_RUBROS.NOMBRE)],
+                            idRubroIVA: fila[clave(COLUMNAS_SS_RUBROS.RUBRO_IVA)],
+                            rubroIVAEquivalente: fila[clave(COLUMNAS_SS_RUBROS.RUBRO_EQUIVALENTE)]
+                        }));
                     }
                 }
             } catch (error) {

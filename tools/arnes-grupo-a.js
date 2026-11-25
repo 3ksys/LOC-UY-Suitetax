@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Arnes de verificacion de los Grupo A aplicados (TRS-A6, CRT-A1/A2/A3/A6/A8/A11, CDF-A2).
+// Arnes de verificacion de los Grupo A aplicados (TRS-A6, CRT-A1/A2/A3/A6/A8/A11, CDF-A2) y de ARI-B5.
 // Ejecuta las funciones REALES de cada _REF, en dos revisiones de git (antes/despues),
 // con N/search, N/record, N/runtime, N/email, etc. simulados. NO toca la cuenta.
 //
@@ -17,7 +17,8 @@ const REV = {
 const FILE = {
   trs: 'LOC UY/L598 -Transacción (Servidor)_REF.js',
   crt: 'LOC UY/L598 - Calcular Retenciones (SS)V2_REF.js',
-  cdf: 'LOC UY/L598 - Conexion Directa FE (SS)_REF.js'
+  cdf: 'LOC UY/L598 - Conexion Directa FE (SS)_REF.js',
+  ari: 'LOC UY/L598 - Asignar Rubro IVA_REF.js'
 };
 const isEmpty = (v) => v === '' || v === null || v === undefined || v === 'null' || v === 'undefined';
 
@@ -296,5 +297,32 @@ console.log('\n=== CRT-A9 setearDetalleRetencionJson (guard antes de indexOf) ==
     const a = r('a510ca7~1'), d = r('a510ca7');
     console.log(' ' + nombre + (a === d ? '  [IGUAL]' : '  [CAMBIA]'));
     console.log('   antes  :', a); console.log('   despues:', d);
+  }
+}
+
+console.log('\n=== ARI-B5 getRubrosIVA (.array de searchSavedPro en lugar de getValue) ===');
+{
+  // antes HEAD, despues archivo en disco. Usa el searchSavedPro y armarArreglosSS REALES de L598 - Utilities.js.
+  const REV_B5 = { antes: 'HEAD', despues: 'WORKTREE' };
+  const UTIL = 'LOC UY/src/FileCabinet/SuiteScripts/L598 - Utilities.js';
+  const cols = [{ name: 'internalid' }, { name: 'name' }, { name: 'custrecord_rubro_compras' }, { name: 'custrecord_rubro_ventas' }];
+  const mkSearch = (filas, filtros) => ({ Operator: { IS: 'is', ANYOF: 'anyof' }, createFilter: (o) => o,
+    load: () => ({ filters: filtros, run: () => ({ columns: cols, getRange: ({ start, end }) => filas.slice(start, end).map((f) => ({ getValue: (o) => f[cols.indexOf(o.name)] })) }) }) });
+  const utilidades = (search) => { let fac; new Function('define', 'log', require('fs').readFileSync(UTIL, 'utf8'))((_d, fn) => { fac = fn; }, { debug() {}, audit() {}, error() {} }); return fac({}, search); };
+  const escenarios = [
+    ['3 filas planas (una con rubro vacio)', [['10', 'IVA 22', '5', '6'], ['11', 'IVA 10', '7', ''], ['12', 'Exento', '', '']], '3'],
+    ['sin subsidiaria (SS de codigos)', [['10', 'IVA 22', '5', '6']], null],
+    ['0 filas', [], '3'],
+    ['1500 filas (paginado)', Array.from({ length: 1500 }, (_, i) => [String(i), 'C' + i, '1', '2']), '3'],
+    ['columna multi-select (fuera de lo confirmado)', [['10', 'IVA 22', [{ value: '5', text: 'R5' }], '6']], '3']
+  ];
+  for (const [nombre, filas, subs] of escenarios) {
+    const r = (rev) => { const filtros = []; const search = mkSearch(filas, filtros);
+      const t = cargar('ari', rev, ['getRubrosIVA'], (log) => [{}, search, utilidades(search), {}]).t;
+      const out = t.getRubrosIVA('customsearch_x', subs);
+      return JSON.stringify(out) + ' filtros=' + filtros.length; };
+    const a = r(REV_B5.antes), d = r(REV_B5.despues);
+    console.log(' ' + nombre + (a === d ? '  [IGUAL]' : '  [CAMBIA]'));
+    if (a !== d || filas.length < 5) { console.log('   antes  :', a.slice(0, 220)); console.log('   despues:', d.slice(0, 220)); }
   }
 }
