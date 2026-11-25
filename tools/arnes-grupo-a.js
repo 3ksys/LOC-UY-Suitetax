@@ -277,3 +277,24 @@ console.log('\n=== CRT-B1 getRange de customsearch_l598_transaction_det_ret ==='
     fila('beforeLoad: ' + nombre, r(REV_ABC.antes), r(REV_ABC.despues));
   }
 }
+
+console.log('\n=== CRT-A9 setearDetalleRetencionJson (guard antes de indexOf) ===');
+{
+  // HEAD = antes, WORKTREE = despues. Con datos completos el JSON debe ser identico; con una columna nula, antes no se setea.
+  const completa = ['101', 'FAC-1', '01/11/2026', 'IRPF', '.07', '1000.00', '-,5', '1000', 'UYU', '1', 'COD'];
+  const conNulo = completa.map((v, i) => (i === 2 ? null : v));
+  const escenarios = [['datos completos (con ".07" y "-,5")', [completa]], ['columna 2 nula (MAX sin fecha)', [completa, conNulo]], ['columna 10 nula (fuera de 0..9)', [completa.map((v, i) => (i === 10 ? null : v))]]];
+  for (const [nombre, filas] of escenarios) {
+    const r = (rev) => { let json = '(sin setear)';
+      const reg = { getValue: () => '5,6', setValue: (_f, v) => { json = v; }, save: () => 1, getLineCount: () => 0 };
+      const record = { load: () => reg };
+      const search = { Operator: { ANYOF: 'anyof' }, Summary: { GROUP: 'g', MAX: 'm' }, createFilter: (o) => o, createColumn: (o) => o,
+        create: (o) => ({ run: () => ({ getRange: () => filas.map((f) => ({ getValue: (c) => f[o.columns.indexOf(c)] })) }) }) };
+      const { t, logs } = cargar('crt', rev, ['setearDetalleRetencionJson'], injCrt({ record, search }));
+      t.setearDetalleRetencionJson('edit', 'vendorbill', 9);
+      return json + (logs.length ? ' | error: ' + logs[0].slice(-40) : ''); };
+    const a = r('HEAD'), d = r('WORKTREE');
+    console.log(' ' + nombre + (a === d ? '  [IGUAL]' : '  [CAMBIA]'));
+    console.log('   antes  :', a); console.log('   despues:', d);
+  }
+}

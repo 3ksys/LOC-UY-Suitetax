@@ -1138,7 +1138,8 @@ define(["N/log", "N/record", "N/search", "N/runtime", "N/error", "N/format", "N/
         const resultadoSearch = loadSearch.run();
 
 
-        // CRT-B1: solo se usa results[0]
+        // CRT-B1: solo se usa results[0]. Se quitaron las lecturas comentadas de columns[16] y [27];
+        // las columnas siguen en la busqueda guardada (no tocarla: el acceso es posicional).
         const results = resultadoSearch.getRange({
           start: 0,
           end: 1
@@ -1167,7 +1168,6 @@ define(["N/log", "N/record", "N/search", "N/runtime", "N/error", "N/format", "N/
           informacionPago.cod_ret_irnr = resultSearch.getValue(columns[13]); //CÓDIGO RET. IRNR
           informacionPago.cod_ret_irpf = resultSearch.getValue(columns[14]); //CÓDIGO RET. IRPF
           informacionPago.cod_ret_iva = resultSearch.getValue(columns[15]); //CÓDIGO RET. IVA
-          // informacionPago.cuentaCont   = resultSearch.getValue(columns[16]);//CUENTA ACREEDOR;
           informacionPago.retencion = resultSearch.getValue(columns[17]); //URU-RETENCION
           informacionPago.direccion = resultSearch.getValue(columns[18]); //DIRECCION
           informacionPago.ciudad = resultSearch.getValue(columns[19]); //CIUDAD
@@ -1178,7 +1178,6 @@ define(["N/log", "N/record", "N/search", "N/runtime", "N/error", "N/format", "N/
           informacionPago.uruTipoDoc = resultSearch.getValue(columns[25]); //URU-TIPO DOCUMENTO
           informacionPago.esOneWorld = esOneWorld;
           informacionPago.fechaExRate = resultSearch.getValue(columns[26]); //FECHA TRANSACCION EN FORMATO MM/DD/YYYY
-          // informacionPago.duedateRetencion = resultSearch.getValue(columns[27]);//FECHA DE VENCIMIENTO DE TRANSACCIÓN
 
           if (esOneWorld)
             subsidiariaPago = resultSearch.getValue(columns[4]); //SUBSIDIARIA;
@@ -2191,6 +2190,8 @@ define(["N/log", "N/record", "N/search", "N/runtime", "N/error", "N/format", "N/
               for (let j = 0; j < columns.length; j++) {
                 let value = results[i].getValue(columns[j]);
                 if (j == 0 || j == 1 || j == 2 || j == 3 || j == 4 || j == 5 || j == 6 || j == 7 || j == 8 || j == 9) {
+                  // CRT-A9: guard antes de indexOf; una columna agrupada nula lanzaba TypeError y el JSON quedaba sin setear.
+                  value = value ? String(value) : "";
                   if (value.indexOf(".") == 0 || value.indexOf(",") == 0 || value.indexOf("-.") == 0 || value.indexOf("-,") == 0) {
                     value = "0" + value;
                   }
