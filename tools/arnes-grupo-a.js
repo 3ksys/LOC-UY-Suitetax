@@ -302,8 +302,8 @@ console.log('\n=== CRT-A9 setearDetalleRetencionJson (guard antes de indexOf) ==
 
 console.log('\n=== ARI-B5 getRubrosIVA (.array de searchSavedPro en lugar de getValue) ===');
 {
-  // antes HEAD, despues archivo en disco. Usa el searchSavedPro y armarArreglosSS REALES de L598 - Utilities.js.
-  const REV_B5 = { antes: 'HEAD', despues: 'WORKTREE' };
+  // antes 93a4e36~1, despues 93a4e36. Usa el searchSavedPro y armarArreglosSS REALES de L598 - Utilities.js.
+  const REV_B5 = { antes: '93a4e36~1', despues: '93a4e36' };
   const UTIL = 'LOC UY/src/FileCabinet/SuiteScripts/L598 - Utilities.js';
   const cols = [{ name: 'internalid' }, { name: 'name' }, { name: 'custrecord_rubro_compras' }, { name: 'custrecord_rubro_ventas' }];
   const mkSearch = (filas, filtros) => ({ Operator: { IS: 'is', ANYOF: 'anyof' }, createFilter: (o) => o,

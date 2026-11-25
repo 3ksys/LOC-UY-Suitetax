@@ -86,7 +86,7 @@ Ordenado por criterio del cliente #1→#6. Estado inicial: todo ⏳ Propuesto (p
 | #2 | ARI-B3 | Paginación en las 2 búsquedas ad-hoc (135-138, 188-191) | 🟡 | 🔧 Aplicado (Tekiio 2026-10-14) ([registro](../registro-aprobaciones.md)) |
 | #2 | ARI-B4 | Migración SS → SuiteQL/Workbooks (prioritario v2) | 🔴 | ⏳ Propuesto (requiere aprobación) |
 | #3 | ARI-B1 | `filter`-en-loop → `Map` indexado (primer match gana) | 🟡 | 🔧 Aplicado |
-| #3 | ARI-B5 | Eliminar re-mapeo manual duplicado de resultados en `getRubrosIVA` | 🟡 | ⏳ Bloqueado (duda abierta #5; ver §3.bis) |
+| #3 | ARI-B5 | Eliminar re-mapeo manual duplicado de resultados en `getRubrosIVA` | 🟡 | 🔧 Aplicado 2026-11-25 (`93a4e36`; ver §3.bis) |
 | #4 | ARI-C1 | `var` → `const`/`let` | 🟢 | 🔧 Aplicado |
 | #4 | ARI-C2 | Unificar `getSublistValue` a sintaxis de objeto | 🟢 | 🔧 Aplicado |
 | #4 | ARI-C3 | `search.Summary.GROUP` en lugar de literales mixtos | 🟢 | 🔧 Aplicado |
@@ -127,7 +127,7 @@ Sin argumento de equivalencia no trivial: `var`→`const/let` (el `var i` reutil
 ### Dos exclusiones que no estaban en el plan
 
 - **ARI-B3 reclasificado a Grupo A.** Paginar cambia el resultado con >1000 filas. TRS-A7, CRT-A7 y CDF-A4 son el mismo patrón y los tres son 🔴 A (TRS-A7 necesitó aprobación explícita). Va al [registro](../registro-aprobaciones.md). → **Aprobado por Tekiio y aplicado 2026-10-14.**
-- **ARI-B5 bloqueado.** `armarArreglosSS` indexa por **nombre** de columna (`L598 - Utilities.js:250-291`) y este script lee por **posición**; sin la definición de las 2 SS (duda abierta #5) no hay forma de mapear con garantía. Además `.array` toma `[0].value` en multi-select, cosa que `getValue` no hace. Se destraba junto con B4/D7.
+- **ARI-B5 bloqueado.** `armarArreglosSS` indexa por **nombre** de columna (`L598 - Utilities.js:250-291`) y este script lee por **posición**; sin la definición de las 2 SS (duda abierta #5) no hay forma de mapear con garantía. Además `.array` toma `[0].value` en multi-select, cosa que `getValue` no hace. Se destraba junto con B4/D7. → **Destrabado y aplicado 2026-11-25 (`93a4e36`).** Producto confirmó en el Tablero que las 2 SS tienen 4 columnas planas (Internal ID, Name, URU-Rubro IVA Compras, URU-Rubro IVA Ventas), sin joins ni fórmulas, y Desarrollo aprobó. Como `armarArreglosSS` indexa las columnas planas por `columns[j].name`, la clave se toma en tiempo de ejecución de la misma posición que antes (`COLUMNAS_SS_RUBROS`), sin depender de los ids de los campos. Verificado en `tools/arnes-grupo-a.js` (sección ARI-B5, con el `searchSavedPro` real): igual con filas planas, rubro vacío, sin subsidiaria, 0 filas y 1.500 filas; solo cambia con una columna multi-select, que Producto descartó. Falta validarlo en la cuenta.
 
 ### Pendiente
 
