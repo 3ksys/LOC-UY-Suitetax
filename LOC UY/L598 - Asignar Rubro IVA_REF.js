@@ -68,6 +68,8 @@
  *       columns[posicion].name, válido porque Producto confirmó que las 2 SS
  *       tienen 4 columnas planas (sin join ni fórmula). Si una columna pasara a
  *       ser multi-select, `.array` tomaría [0].value (getValue no lo hacía).
+ *   A6  APLICADO 2026-11-26 (aprobado por Producto): aplicarRubroPublicidad no
+ *       escribe si el parametro de publicidad esta vacio (log.error y return).
  *   A1-A6 — registro de aprobaciones.
  * ============================================================================
  */
@@ -264,6 +266,11 @@ define(
         function aplicarRubroPublicidad(objRecord, recType, recId, rubroPublicidad) {
 
             if (recType == 'vendorbill' || recType == 'vendorcredit') {
+                // ARI-A6: sin el parametro del deployment se borraria el rubro IVA de las lineas con publicidad.
+                if (utilities.isEmpty(rubroPublicidad)) {
+                    log.error('aplicarRubroPublicidad', 'Parametro ' + PARAM_RUBRO_PUBLICIDAD + ' vacio en el deployment de ' + recType + ' (id ' + recId + '): no se aplica el rubro de publicidad.');
+                    return;
+                }
                 const transactionSearchObj = search.create({
                     type: "transaction",
                     filters:

@@ -507,3 +507,30 @@ console.log('\n=== TRS-A1 diagnostico (solo lectura) ===');
   console.log(' Muestra (escenario b, WORKTREE, parametro prendido):');
   for (const l of muestra || []) console.log('   ' + l.slice(2));
 }
+
+console.log('\n=== ARI-A6 aplicarRubroPublicidad (parametro de publicidad vacio) ===');
+{
+  // antes HEAD, despues archivo en disco.
+  const REV_A6 = { antes: 'HEAD', despues: 'WORKTREE' };
+  const escenarios = [
+    ['vendorbill con parametro "505"', 'vendorbill', '505'],
+    ['vendorbill con parametro vacio', 'vendorbill', ''],
+    ['vendorcredit con parametro null', 'vendorcredit', null],
+    ['invoice con parametro vacio (no entra)', 'invoice', '']
+  ];
+  for (const [nombre, recType, param] of escenarios) {
+    const r = (rev) => {
+      const escr = []; let busquedas = 0;
+      const search = { Summary: { GROUP: 'group' }, createColumn: (o) => o,
+        create: (o) => { busquedas++; const filas = o.type === 'account' ? [{ getValue: () => 'A1' }]
+          : [{ getValue: (c) => (c.name === 'item' ? 'I1' : true) }];
+          return { run: () => ({ getRange: ({ start }) => (start === 0 ? filas : []) }) }; } };
+      const rec = { getLineCount: ({ sublistId }) => 1, getSublistValue: ({ sublistId }) => (sublistId === 'item' ? 'I1' : 'A1'),
+        setSublistValue: (o) => escr.push(o.sublistId + ':' + JSON.stringify(o.value)) };
+      const utilities = { isEmpty: (v) => v === '' || v === null || v === undefined };
+      const { t, logs } = cargar('ari', rev, ['aplicarRubroPublicidad'], (log) => [{}, search, utilities, {}]);
+      t.aplicarRubroPublicidad(rec, recType, 9, param);
+      return 'escrituras=[' + escr.join(', ') + '] busquedas=' + busquedas + ' errores=' + logs.length; };
+    fila(nombre, r(REV_A6.antes), r(REV_A6.despues));
+  }
+}
