@@ -112,3 +112,21 @@ Por debajo de 1.000 filas el output debe ser **idéntico**, y ese es el caso que
 - **Validación:** `tools/arnes-grupo-a.js`, sección TRS-D1 (`afterSubmit` real, antes `efae94c~1`, después `efae94c`). 11 escenarios (ítems simples, grupo, Discount, línea sin td, guardado distinto del td, `time`/`itemcost`/`expense`, taxdetails vacío, salesorder, ingroup en línea 0, Discount en línea 0 con creditmemo, Discount tras Discount): la única diferencia es que desaparecen las escrituras de código/tasa; monto escrito, `ind_facturacion`, `cod_perc_ret_cred`, artículo, `nro_comprobante`, apply, opciones de save, logs y orden, idénticos.
 - **Riesgos abiertos:** (a) si `Seteo de Tax Codes` no corrió o falló, la columna guardada puede quedar desactualizada (antes TRS la corregía); los cálculos de TRS usan igual el valor resuelto; (b) un `setSublistValue` que en NetSuite lanzaba (valor inválido o nulo) cortaba el resto de las líneas; en memoria no lanza. No reproducible en el simulador.
 - **Pendiente:** subir a la cuenta y caracterizar con una factura con grupo y descuento. TRS-A1 queda como cambio aparte (monto escrito, `nro_comprobante` y toggle de NC por resolver; caso de prueba §4 de la propuesta).
+
+## TRS-A1, paso 1: diagnóstico de solo lectura — 2026-11-26
+
+- **Contexto:** la aprobación de Tekiio (2026-09-08) es el camino completo diagnóstico → medición APM → híbrido, igual que STC-A1. Con TRS-D1 aplicado (`efae94c`), TRS-A1 queda desbloqueado y arranca por el diagnóstico.
+- **Cambio (`6e29d29`):** parámetro checkbox `custscript_l598_trs_diag_a1_ref` (constante `PARAM_DIAG_A1`; desvío de deploy, ver header). Apagado o inexistente: no corre nada. Marcado:
+  - **beforeSubmit:** al final y dentro de try/catch, corre sobre `newRecord` la misma cadena del afterSubmit (monto escrito, resolución de códigos, recolección, 3 saved searches, cruces, columnas de línea). Las escrituras pasan por un envoltorio (`diagA1Registro`) que las anota sin aplicarlas. Log `DIAG-TRS-A1 beforeSubmit` (JSON, partido en `(i/n)` si supera 3900 caracteres).
+  - **afterSubmit:** el mismo envoltorio en modo "escribe y anota"; log `DIAG-TRS-A1 afterSubmit` antes del save, con `nroComprobante`.
+  - Se omite en DELETE y en salesorder/transferorder.
+- **Formato:** `clave` (`tipo:id`, `nuevo` en CREATE), tranid, externalid, ts, contexto, total/subsidiary, cantidad de taxdetails y apply; `codigos` = `[línea, itemtype, ref, guardado, resuelto, tasa]`; `escrituras` = `[sublista|'body', línea, campo, valor]` en orden.
+- **Costo con el parámetro marcado (estimado):** ~50 GU extra en beforeSubmit (65 GU con líneas time, ~30 GU en vendorbill). El afterSubmit no agrega governance.
+- **Validación:** `tools/arnes-grupo-a.js`, sección TRS-A1 diagnóstico (antes `6e29d29~1`, después `6e29d29`), 7 escenarios × beforeSubmit/afterSubmit: con el parámetro apagado todo idéntico; marcado, escrituras, saves y orden idénticos, solo logs y búsquedas extra. El envoltorio cubre todos los métodos que usa la cadena (`getValue`, `setValue`, `getLineCount`, `getSublistValue`, `setSublistValue`).
+- **Ruido conocido con el parámetro marcado:** la corrida en seco repite los log.error propios de la cadena (en CREATE con `ID Interno Transaccion : null`).
+- **Pruebas a correr en la cuenta (parámetro marcado):**
+  1. Disponibilidad de taxdetails en beforeSubmit: alta por UI, edición sin cambios, edición de cantidad/artículo y transformaciones, en invoice, creditmemo y cashsale.
+  2. Pregunta 10 (monto escrito): descuento de cabecera, envío, total con 1 decimal; comparar `total` y monto entre BS y AS.
+  3. Toggle de NC: creditmemo aplicada a una factura, alta y edición; ver si las aplicaciones quedan intactas.
+  4. Caso 3K de grupo mixto (§4 de la propuesta TRS-D1): invoice con grupo de miembros con tax codes distintos.
+- **Pendiente:** crear el parámetro en el Script record del `_REF`, subir el archivo y correr la matriz; después APM e híbrido.

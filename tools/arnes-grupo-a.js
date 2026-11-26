@@ -417,7 +417,7 @@ console.log('\n=== TRS-A1 diagnostico (solo lectura) ===');
   // custscript_l598_trs_diag_a1_ref apagado y prendido. Mismos mocks que TRS-D1.
   // Esperado: apagado -> todo identico (escrituras, saves, logs, busquedas); prendido ->
   // escrituras, saves y orden identicos; solo se agregan entradas de log (y busquedas en beforeSubmit).
-  const REV_A1 = { antes: 'HEAD', despues: 'WORKTREE' };
+  const REV_A1 = { antes: '6e29d29~1', despues: '6e29d29' };
   const PARAM = 'custscript_l598_trs_diag_a1_ref';
   const SS = {
     customsearch_l598_cod_impuestos: [['TC1', 'IF-1', 'P-1', 'T', 'F'], ['TC2', 'IF-2', 'P-2', 'F', 'F'], ['TCS', 'IF-S', 'P-S', 'T', 'F']],
