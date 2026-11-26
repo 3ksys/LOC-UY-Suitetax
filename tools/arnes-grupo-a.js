@@ -410,3 +410,100 @@ console.log('\n=== TRS-D1 afterSubmit (dueño único de codigo/tasa de impuesto)
     if (veredicto === '[DIFERENCIA]') { console.log('   antes  :', J(a, true)); console.log('   despues:', J(d)); process.exitCode = 1; }
   }
 }
+
+console.log('\n=== TRS-A1 diagnostico (solo lectura) ===');
+{
+  // antes HEAD, despues WORKTREE. Corre beforeSubmit y afterSubmit REALES con el parametro
+  // custscript_l598_trs_diag_a1_ref apagado y prendido. Mismos mocks que TRS-D1.
+  // Esperado: apagado -> todo identico (escrituras, saves, logs, busquedas); prendido ->
+  // escrituras, saves y orden identicos; solo se agregan entradas de log (y busquedas en beforeSubmit).
+  const REV_A1 = { antes: 'HEAD', despues: 'WORKTREE' };
+  const PARAM = 'custscript_l598_trs_diag_a1_ref';
+  const SS = {
+    customsearch_l598_cod_impuestos: [['TC1', 'IF-1', 'P-1', 'T', 'F'], ['TC2', 'IF-2', 'P-2', 'F', 'F'], ['TCS', 'IF-S', 'P-S', 'T', 'F']],
+    customsearch_l598_articulos: [['A', 'Art A', 'UN'], ['B', 'Art B', 'KG'], ['G', 'Grupo G', 'UN'], ['D', 'Descuento', ''], ['IC', 'Costo', 'UN']],
+    customsearch_l598_timebill: [['TB1', 'T1', 'Hora', 'HR']]
+  };
+  function correr(rev, entry, recType, sublistas, cuerpo, diag, eventType, id) {
+    const ops = []; const logs = []; const busquedas = [];
+    const lineas = JSON.parse(JSON.stringify(sublistas));
+    const fuera = (s, l) => { if (!lineas[s] || l < 0 || l >= lineas[s].length) throw new Error(`SSS_INVALID_SUBLIST_OPERATION ${s}[${l}]`); };
+    const reg = {
+      id, type: recType,
+      getValue: (o) => cuerpo[typeof o === 'object' ? o.fieldId : o],
+      setValue: (o) => { ops.push(['setValue', o.fieldId, o.value]); cuerpo[o.fieldId] = o.value; },
+      getLineCount: (o) => (lineas[o.sublistId] || []).length,
+      getSublistValue: (...a) => { const [s, f, l] = typeof a[0] === 'object' ? [a[0].sublistId, a[0].fieldId, a[0].line] : a; fuera(s, l); return lineas[s][l][f]; },
+      setSublistValue: (...a) => { const [s, f, l, v] = typeof a[0] === 'object' ? [a[0].sublistId, a[0].fieldId, a[0].line, a[0].value] : a; fuera(s, l); ops.push(['setSublistValue', s, f, l, v]); lineas[s][l][f] = v; },
+      save: (o) => { ops.push(['save', JSON.stringify(o)]); return 77; }
+    };
+    const record = { load: () => { ops.push(['load']); return reg; } };
+    const search = {
+      Operator: { IS: 'is', ANYOF: 'anyof' }, createFilter: (o) => o, createColumn: (o) => o,
+      lookupFields: () => ({}),
+      create: (o) => { busquedas.push('create:' + o.type); return { run: () => ({ getRange: () => (o.columns ? [{ getValue: () => true }] : []) }) }; },
+      load: ({ id: idSS }) => {
+        busquedas.push('load:' + idSS);
+        const s = { filters: [] };
+        s.run = () => ({ getRange: ({ start }) => {
+          const vals = [].concat(s.filters[0].values).map(String);
+          const col = idSS === 'customsearch_l598_timebill' ? 1 : 0;
+          const filas = start > 0 ? [] : SS[idSS].filter((f) => vals.includes(String(f[col])));
+          return filas.map((f) => ({ columns: f.map((_, i) => 'c' + i), getValue: (c) => f[Number(c.name.slice(1))] }));
+        } });
+        return s;
+      }
+    };
+    const runtime = { executionContext: 'USERINTERFACE', getCurrentScript() { return { getParameter: (o) => (o && o.name === PARAM && diag ? true : null) }; } };
+    const fmt = (a, b) => (typeof a === 'object' ? a.title + ': ' + a.details : a + ': ' + b);
+    const log = { debug(a, b) { logs.push('D ' + fmt(a, b)); }, audit(a, b) { logs.push('A ' + fmt(a, b)); }, error(a, b) { logs.push('E ' + fmt(a, b)); } };
+    const t = cargar('trs', rev, ['beforeSubmit', 'afterSubmit'], () => [log, search, runtime, record, { isEmpty }]).t;
+    let excepcion = null;
+    const ctx = { newRecord: entry === 'beforeSubmit' ? reg : { id: '77', type: recType }, type: eventType, UserEventType: { DELETE: 'delete', CREATE: 'create', EDIT: 'edit', COPY: 'copy' } };
+    try { t[entry](ctx); } catch (e) { excepcion = e.message; }
+    // El timestamp del diagnostico cambia entre corridas: se neutraliza para comparar.
+    return { ops, logs: logs.map((l) => l.replace(/"ts":"[^"]*"/, '"ts":"*"')), busquedas, excepcion };
+  }
+  const it = (item, ref, extra) => Object.assign({ item, itemtype: 'InvtPart', taxdetailsreference: ref, custcol_l598_codigo_impuesto: '', custcol_l598_tasa_impuesto: '', lineuniquekey: 'k' + item + ref }, extra);
+  const td = (ref, code, rate) => ({ taxdetailsreference: ref, taxcode: code, taxrate: rate });
+  const TD = [td('r0', 'TC1', 22), td('r1', 'TC2', 10)];
+  const cuerpo = () => ({ total: 1500.5, subsidiary: '3', custbody_l598_trans_exportacion: 'F', tranid: 'INV-9' });
+  const escenarios = [
+    ['a) items simples (edit)', 'invoice', 'edit', { item: [it('A', 'r0'), it('B', 'r1')], taxdetails: TD }],
+    ['b) grupo 3K con tax codes mixtos (create)', 'invoice', 'create', { item: [it('G', '', { itemtype: 'Group', custcol_l598_codigo_impuesto: 'TC1' }), it('A', 'r0', { ingroup: 'T', custcol_l598_codigo_impuesto: 'TC1' }), it('B', 'r1', { ingroup: true, custcol_l598_codigo_impuesto: 'TC1' }), it('', '', { itemtype: 'EndGroup' })], taxdetails: TD }],
+    ['c) lineas time / itemcost', 'invoice', 'edit', { item: [it('A', 'r0')], taxdetails: TD,
+      time: [{ apply: 'T', item: 'T1', doc: 'TB1', custcol_l598_codigo_impuesto: 'TC2', lineuniquekey: 't0' }], itemcost: [{ apply: 'T', item: 'IC', custcol_l598_codigo_impuesto: 'TC1' }] }],
+    ['d) creditmemo con apply', 'creditmemo', 'edit', { item: [it('A', 'r0')], taxdetails: TD, apply: [{ apply: 'T', internalid: '501' }, { apply: 'F', internalid: '502' }] }],
+    ['e) taxdetails vacio', 'invoice', 'create', { item: [it('A', 'r0', { custcol_l598_codigo_impuesto: 'TCS' })], taxdetails: [] }],
+    ['f) vendorbill', 'vendorbill', 'edit', { item: [it('A', 'r0')], taxdetails: TD }],
+    ['g) salesorder (early return)', 'salesorder', 'edit', { item: [it('A', 'r0')], taxdetails: TD }]
+  ];
+  // h es subsecuencia de d (orden preservado).
+  const subsecuencia = (h, d) => { let i = 0; for (const x of d) if (i < h.length && x === h[i]) i++; return i === h.length; };
+  let muestra = null;
+  for (const [nombre, recType, eventType, sublistas] of escenarios) {
+    for (const entry of ['beforeSubmit', 'afterSubmit']) {
+      const idBS = entry === 'beforeSubmit' && eventType === 'create' ? null : '77';
+      const r = (rev, diag) => correr(rev, entry, recType, sublistas, cuerpo(), diag, eventType, idBS);
+      const aOff = r(REV_A1.antes, false), dOff = r(REV_A1.despues, false);
+      const aOn = r(REV_A1.antes, true), dOn = r(REV_A1.despues, true);
+      const J = (x) => JSON.stringify([x.ops, x.excepcion]);
+      const off = J(aOff) === J(dOff) && JSON.stringify(aOff.logs) === JSON.stringify(dOff.logs) && JSON.stringify(aOff.busquedas) === JSON.stringify(dOff.busquedas);
+      const on = J(aOn) === J(dOn) && subsecuencia(aOn.logs, dOn.logs);
+      const diagLogs = dOn.logs.filter((l) => l.startsWith('A DIAG-TRS-A1'));
+      const extra = dOn.logs.length - aOn.logs.length;
+      const veredicto = off && on ? '[OK]' : '[DIFERENCIA]';
+      console.log(` ${nombre} / ${entry}  OFF ${off ? 'identico' : 'DIFIERE'} | ON escrituras ${on ? 'identicas' : 'DIFIEREN'}, +${extra} logs (${diagLogs.length} DIAG), busquedas ${aOn.busquedas.length} -> ${dOn.busquedas.length}  ${veredicto}`);
+      if (veredicto !== '[OK]') {
+        console.log('   antes  :', J(aOn), aOn.logs.length); console.log('   despues:', J(dOn), dOn.logs.length);
+        process.exitCode = 1;
+      }
+      // El diagnostico no corre con el parametro apagado ni para los tipos con early return.
+      if (dOff.logs.some((l) => l.includes('DIAG-TRS-A1')) || (recType === 'salesorder' && diagLogs.length)) { console.log('   DIAG inesperado'); process.exitCode = 1; }
+      if (recType !== 'salesorder' && diagLogs.length === 0) { console.log('   falta el log DIAG con el parametro prendido'); process.exitCode = 1; }
+      if (nombre.startsWith('b)')) (muestra = muestra || []).push(...diagLogs);
+    }
+  }
+  console.log(' Muestra (escenario b, WORKTREE, parametro prendido):');
+  for (const l of muestra || []) console.log('   ' + l.slice(2));
+}

@@ -14,6 +14,13 @@ no las escribe; el afterSubmit las resuelve en memoria con el mismo algoritmo
 (resolverCodigoImpuestosLineas) para calcular indicador de facturacion y codigo
 de percepcion/retencion. Las demas sublistas siguen leyendo el valor guardado.
 
+TRS-A1 (paso 1, diagnostico de solo lectura) - apagado por defecto. Con el checkbox
+custscript_l598_trs_diag_a1_ref marcado, beforeSubmit corre en seco (sin escribir) lo
+que hoy escribe el afterSubmit (monto escrito, codigos resueltos, columnas de linea) y
+lo loguea como 'DIAG-TRS-A1 beforeSubmit'; el afterSubmit loguea lo que efectivamente
+escribio como 'DIAG-TRS-A1 afterSubmit', con el mismo formato JSON para compararlos.
+No agrega escrituras ni saves. Con el parametro apagado o inexistente no corre.
+
 */
 
 define(["N/log", "N/search", "N/runtime", "N/record", "L598/utilities"],
@@ -23,6 +30,11 @@ define(["N/log", "N/search", "N/runtime", "N/record", "L598/utilities"],
      * Migrado desde L598_SS.js las funciones l598beforeLoadTransaction, l598beforeSubmitTransaction y l598afterSubmitTransaction
      * al script llamado L598 -Transacción (Servidor) V2.js
      */
+
+    // TRS-A1: DESVIO DE DEPLOY — parametro nuevo, sin equivalente en el original.
+    // Checkbox en el Script record del _REF; si no existe o esta desmarcado, el
+    // diagnostico no corre.
+    const PARAM_DIAG_A1 = 'custscript_l598_trs_diag_a1_ref';
 
 
     /**
@@ -1813,6 +1825,184 @@ define(["N/log", "N/search", "N/runtime", "N/record", "L598/utilities"],
     }
     }
 
+    // TRS-A1: diagnostico de solo lectura (paso 1 del camino aprobado por Tekiio, 2026-09-08).
+    // Mismo metodo que el diagnostico de STC-A1: un JSON por entry point en log.audit,
+    // apareado por registro, para comparar lo que veria beforeSubmit con lo que hace afterSubmit.
+    const DIAG_A1_TITULO = 'DIAG-TRS-A1';
+    const DIAG_A1_MAX_LINEAS = 50;
+    const DIAG_A1_MAX_DETALLE = 3900; // log.audit corta el detalle en 3999 caracteres
+
+    // TRS-A1: lee el checkbox; ante cualquier error, apagado.
+    function diagA1Activo() {
+      try {
+        return esVerdadero(runtime.getCurrentScript().getParameter({ name: PARAM_DIAG_A1 }));
+      } catch (e) {
+        return false;
+      }
+    }
+
+    /**
+     * TRS-A1: envuelve un registro y anota cada escritura, en orden, en `escrituras`.
+     * reenviar=false (beforeSubmit): NO escribe; guarda lo anotado aparte para que una
+     * lectura posterior del mismo campo lo vea, como pasaria sobre el registro real.
+     * reenviar=true (afterSubmit): escribe en el registro real, con los mismos argumentos.
+     * Expone solo los metodos que usan escribirMontoEscrito y la cadena de columnas.
+     */
+    function diagA1Registro(rec, escrituras, reenviar) {
+      const anotado = new Map();
+      const clave = (s, f, l) => s + SEPARADOR_CLAVE + f + SEPARADOR_CLAVE + l;
+      const cuerpo = (a) => (typeof a[0] === 'object' ? a[0] : { fieldId: a[0], value: a[1] });
+      const linea = (a) => (typeof a[0] === 'object' ? a[0] : { sublistId: a[0], fieldId: a[1], line: a[2], value: a[3] });
+      return {
+        type: rec.type,
+        id: rec.id,
+        getLineCount: (...a) => rec.getLineCount(...a),
+        getValue: (...a) => {
+          const k = clave('body', cuerpo(a).fieldId, '');
+          return !reenviar && anotado.has(k) ? anotado.get(k) : rec.getValue(...a);
+        },
+        getSublistValue: (...a) => {
+          const o = linea(a);
+          const k = clave(o.sublistId, o.fieldId, o.line);
+          return !reenviar && anotado.has(k) ? anotado.get(k) : rec.getSublistValue(...a);
+        },
+        setValue: (...a) => {
+          const o = cuerpo(a);
+          escrituras.push(['body', '', o.fieldId, o.value]);
+          if (reenviar) return rec.setValue(...a);
+          anotado.set(clave('body', o.fieldId, ''), o.value);
+        },
+        setSublistValue: (...a) => {
+          const o = linea(a);
+          escrituras.push([o.sublistId, o.line, String(o.fieldId).replace('custcol_l598_', ''), o.value]);
+          if (reenviar) return rec.setSublistValue(...a);
+          anotado.set(clave(o.sublistId, o.fieldId, o.line), o.value);
+        }
+      };
+    }
+
+    /**
+     * TRS-A1: foto comun a los dos entry points. Solo lecturas.
+     * codigos: [linea, itemtype, taxdetailsreference, codigo guardado, codigo resuelto, tasa resuelta]
+     * escrituras: [sublista | 'body', linea, campo, valor], en el orden en que se escribieron.
+     */
+    function diagA1Foto(fuente, context, rec, codigosResueltos, escrituras) {
+      const leer = (fieldId) => {
+        try { return rec.getValue({ fieldId: fieldId }); } catch (e) { return 'error: ' + e.message; }
+      };
+      const contar = (sublistId) => {
+        try { return rec.getLineCount({ sublistId: sublistId }); } catch (e) { return 'error: ' + e.message; }
+      };
+      let ejecucion = 'desconocido';
+      try { ejecucion = runtime.executionContext; } catch (e) { ejecucion = 'desconocido'; }
+
+      const items = contar('item');
+      const codigos = [];
+      for (let i = 0; typeof items === 'number' && i < items && i < DIAG_A1_MAX_LINEAS; i++) {
+        const resuelto = codigosResueltos && codigosResueltos.has(i) ? codigosResueltos.get(i) : null;
+        codigos.push([
+          i,
+          rec.getSublistValue({ sublistId: 'item', fieldId: 'itemtype', line: i }),
+          rec.getSublistValue({ sublistId: 'item', fieldId: 'taxdetailsreference', line: i }),
+          rec.getSublistValue({ sublistId: 'item', fieldId: 'custcol_l598_codigo_impuesto', line: i }),
+          resuelto ? resuelto.taxCode : null,
+          resuelto ? resuelto.taxRate : null
+        ]);
+      }
+
+      const apply = contar('apply');
+      let applyAplicadas = null;
+      for (let j = 0; typeof apply === 'number' && j < apply; j++) {
+        if (esVerdadero(rec.getSublistValue({ sublistId: 'apply', fieldId: 'apply', line: j }))) {
+          applyAplicadas = (applyAplicadas || 0) + 1;
+        }
+      }
+
+      return {
+        // Clave de apareo: en CREATE el beforeSubmit no tiene id -> 'nuevo'; aparear por
+        // tranid/externalid y ts con el afterSubmit inmediato (mismo criterio que STC-A1).
+        clave: `${rec.type}:${rec.id || 'nuevo'}`,
+        fuente: fuente,
+        eventType: String(context.type),
+        executionContext: ejecucion,
+        recordType: rec.type,
+        recordId: rec.id || null,
+        tranid: leer('tranid'),
+        externalid: leer('externalid'),
+        ts: new Date().toISOString(),
+        total: leer('total'),
+        subsidiary: leer('subsidiary'),
+        exportacion: leer('custbody_l598_trans_exportacion'),
+        nroComprobante: leer('custbody_l598_nro_comprobante'),
+        taxdetails: contar('taxdetails'),
+        item: items,
+        time: contar('time'),
+        apply: apply,
+        applyAplicadas: applyAplicadas,
+        codigos: codigos,
+        escriturasTotal: escrituras.length,
+        escrituras: escrituras.slice(0, DIAG_A1_MAX_LINEAS * 4)
+      };
+    }
+
+    // TRS-A1: un JSON por log.audit; si no entra, se parte en (i/n) sin perder datos.
+    function diagA1Log(titulo, foto) {
+      const texto = JSON.stringify(foto);
+      const partes = Math.max(1, Math.ceil(texto.length / DIAG_A1_MAX_DETALLE));
+      for (let p = 0; p < partes; p++) {
+        log.audit(partes > 1 ? `${titulo} (${p + 1}/${partes})` : titulo,
+          texto.slice(p * DIAG_A1_MAX_DETALLE, (p + 1) * DIAG_A1_MAX_DETALLE));
+      }
+    }
+
+    /**
+     * TRS-A1: corre en seco, sobre context.newRecord, la misma cadena que hoy ejecuta el
+     * afterSubmit (mismas funciones, mismo orden) y loguea lo que escribiria. Las
+     * escrituras van a diagA1Registro(..., false): el registro no se modifica.
+     * Costo: las busquedas de la cadena (oneworld, monto en letras y hasta 3 saved
+     * searches), solo con el parametro prendido. Nunca lanza.
+     */
+    function diagnosticoA1BeforeSubmit(context) {
+      const titulo = DIAG_A1_TITULO + ' beforeSubmit';
+      try {
+        if (context.type == context.UserEventType.DELETE) return;
+        if (!diagA1Activo()) return;
+        const rec = context.newRecord;
+        const recType = rec.type;
+        // Mismo early return que el afterSubmit (TRS-A2): esos tipos no se recargan.
+        if (recType == 'transferorder' || recType == 'salesorder') return;
+
+        const escrituras = [];
+        const seco = diagA1Registro(rec, escrituras, false);
+        const comprobanteExportacion = rec.getValue({ fieldId: 'custbody_l598_trans_exportacion' });
+
+        escribirMontoEscrito(seco, recType, rec.id);
+        const codigosResueltos = resolverCodigoImpuestosLineas(rec); // solo lee
+        const tipoSublistas = ['item', 'itemcost', 'expcost', 'time'];
+        const { arrayLines, arrayItem, arrayItemTime, arrayTaxCodes } = recolectarLineasDeSublistas(seco, tipoSublistas, codigosResueltos);
+        const arrayItemSS = buscarInfoArticulos(arrayItem);
+        const arrayItemTimeSS = buscarInfoTimebill(arrayItemTime);
+        const arrayTaxCodesSS = buscarInfoTaxCodes(arrayTaxCodes);
+        const arrayFinalAux = cruzarLineasConArticulos(arrayLines, arrayItemSS, arrayItemTimeSS);
+        const arrayFinal = cruzarConTaxCodes(arrayFinalAux, arrayTaxCodesSS);
+        escribirColumnasDeLineas(seco, tipoSublistas, arrayFinal, comprobanteExportacion, rec.id, codigosResueltos);
+
+        diagA1Log(titulo, diagA1Foto('beforeSubmit.newRecord', context, rec, codigosResueltos, escrituras));
+      } catch (e) {
+        log.error(titulo, 'Excepcion (el guardado continua): ' + e.message);
+      }
+    }
+
+    // TRS-A1: foto del afterSubmit, despues de escribir y antes del save. Nunca lanza.
+    function diagnosticoA1AfterSubmit(context, objRecord, codigosResueltos, escrituras) {
+      const titulo = DIAG_A1_TITULO + ' afterSubmit';
+      try {
+        diagA1Log(titulo, diagA1Foto('afterSubmit.load', context, objRecord, codigosResueltos, escrituras));
+      } catch (e) {
+        log.error(titulo, 'Excepcion (solo lectura, sin impacto): ' + e.message);
+      }
+    }
+
     //function l598beforeSubmitTransaction(type) {
     function beforeSubmit(context) {
 
@@ -1964,6 +2154,8 @@ define(["N/log", "N/search", "N/runtime", "N/record", "L598/utilities"],
       borrarRetencionesDeResguardo(context, objRecord, recType);
       // FIN - Aplica solo a resguardo sin tocar taxcodes
 
+      // TRS-A1: al final, para ver newRecord con las escrituras propias de este beforeSubmit.
+      diagnosticoA1BeforeSubmit(context);
     }
 
     //function l598afterSubmitTransaction(type) {
@@ -2013,6 +2205,13 @@ define(["N/log", "N/search", "N/runtime", "N/record", "L598/utilities"],
 
         const objRecord = record.load({ type: recType, id: recId });
 
+        // TRS-A1: con el diagnostico apagado las dos escrituras reciben objRecord, como antes.
+        // Prendido, reciben un envoltorio que escribe igual en objRecord y anota cada escritura.
+        const diagA1 = diagA1Activo();
+        const escriturasA1 = [];
+        const registroA1 = diagA1 ? diagA1Registro(objRecord, escriturasA1, true) : objRecord;
+        let codigosA1 = null;
+
         log.debug(proceso, `INICIO - afterSubmit / id: ${recId} / type: ${recType}`);
         // INICIO - manejo de datos a nivel de lineas
         if (recType != 'transferorder' && recType != 'salesorder') {
@@ -2021,11 +2220,12 @@ define(["N/log", "N/search", "N/runtime", "N/record", "L598/utilities"],
 
           // TRS-D1: corre ANTES de resolver los codigos y no lee custcol_l598_codigo_impuesto
           // (solo total/subsidiary), igual que cuando corria antes del seteo.
-          escribirMontoEscrito(objRecord, recType, recId);
+          escribirMontoEscrito(registroA1, recType, recId);
 
           // TRS-D1: TRS ya no escribe codigo/tasa de impuesto (dueno unico: Seteo de Tax Codes).
           // Se resuelven en memoria con el mismo algoritmo y los leen las dos pasadas de abajo.
           const codigosResueltos = resolverCodigoImpuestosLineas(objRecord);
+          codigosA1 = codigosResueltos;
 
           // TRS-B4: acá había un loop cuyo único cuerpo era un log.debug, y que hacía
           // 2 getSublistValue por línea sólo para armar el mensaje. Se eliminó completo:
@@ -2061,7 +2261,7 @@ define(["N/log", "N/search", "N/runtime", "N/record", "L598/utilities"],
           //FIN - AL ARRAY DE LINEAS UNICO SE LE AGREGA INFORMACION ADICIONAL DEL CODIGO DE IMPUESTO ASOCIADO AL MISMO
 
 
-          escribirColumnasDeLineas(objRecord, tipoSublistas, arrayFinal, comprobanteExportacion, recId, codigosResueltos);
+          escribirColumnasDeLineas(registroA1, tipoSublistas, arrayFinal, comprobanteExportacion, recId, codigosResueltos);
         }
         // FIN - manejo de datos a nivel de lineas
 
@@ -2098,6 +2298,11 @@ define(["N/log", "N/search", "N/runtime", "N/record", "L598/utilities"],
         }
 
         desaplicarYAplicarNC(recType, objRecord);
+
+        // TRS-A1: se loguea antes del save para que quede aunque el save falle.
+        if (diagA1) {
+          diagnosticoA1AfterSubmit(scriptContext, objRecord, codigosA1, escriturasA1);
+        }
 
         let idRecNew = objRecord.save({
           enableSourcing: false,
