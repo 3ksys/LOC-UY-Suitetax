@@ -331,7 +331,7 @@ console.log('\n=== TRS-D1 afterSubmit (dueño único de codigo/tasa de impuesto)
 {
   // antes HEAD, despues WORKTREE. Corre el afterSubmit REAL con un registro simulado.
   // Esperado: la unica diferencia son las escrituras de custcol_l598_codigo/tasa_impuesto en 'item'.
-  const REV_D1 = { antes: 'HEAD', despues: 'WORKTREE' };
+  const REV_D1 = { antes: 'efae94c~1', despues: 'efae94c' };
   const COLS_TC = ['custcol_l598_codigo_impuesto', 'custcol_l598_tasa_impuesto'];
   // Saved searches: dependen del tax code para que ind_facturacion / cod_perc_ret_cred lo reflejen.
   const SS = {

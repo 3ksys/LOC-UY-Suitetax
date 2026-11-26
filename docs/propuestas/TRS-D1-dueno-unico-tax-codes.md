@@ -3,7 +3,7 @@
 ## Dueño único de las columnas de tax codes por línea
 
 **De:** Mobeats · **Para:** Tekiio · **Fecha:** 2026-09-08
-**Estado:** ⏳ Pendiente de aprobación · 🔴 **Bloquea a TRS-A1**
+**Estado:** 🔧 Aplicado 2026-11-26 (`efae94c`), opción B, aprobada por Desarrollo y Producto · TRS-A1 desbloqueado
 **Relacionada:** [propuesta TRS-A](TRS-A-transaccion-servidor.md) · [informe de `Transacción (Servidor)`](../refactors/2-transaccion-servidor.md) · [informe de `Seteo de Tax Codes`](../refactors/1-seteo-de-tax-codes.md) · [registro de aprobaciones](../registro-aprobaciones.md)
 
 ---
