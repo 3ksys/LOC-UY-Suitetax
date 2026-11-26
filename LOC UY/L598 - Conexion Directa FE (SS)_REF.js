@@ -121,6 +121,10 @@
  *   B2 (beforeLoad: record.load -> lookupFields): excluido. lookupFields
  *   devuelve [{value,text}] para los selects y isEmpty([]) es false; no se
  *   puede probar equivalencia sin las definiciones de campo.
+ *   -> 2026-11-26: diagnostico de solo lectura (diagnosticoB2, parametro checkbox
+ *   custscript_l598_cdf_ref_diag_b2, apagado por defecto): en el VIEW loguea
+ *   'DIAG-CDF-B2' comparando record.load vs newRecord vs lookupFields para los
+ *   7 campos (shipstatus solo en itemfulfillment). No cambia el flujo.
  *   D5 (codigoPercEncontrado == true, linea 2298 del original): aplicado como
  *   CDF-D5, ver "Unidad 5" (reclasificado de Grupo D a Grupo A el 2026-09-15).
  *   A1-A8 - registro de aprobaciones.
@@ -159,6 +163,59 @@
         const PARAM_REALIZAR_AGRUPACION             = 'custscript_l598_cdf_ref_agrupacion';
         const PARAM_RAZON_GLOBAL                    = 'custscript_l598_cdf_ref_raz_glob_co';
         const PARAM_FORMA_PAGO_MULTIPLE             = 'custscript_l598_cdf_ref_form_pag_mu';
+        // CDF-B2 diagnostico (solo lectura, checkbox, apagado por defecto). Parametro solo del _REF.
+        const PARAM_DIAG_B2                         = 'custscript_l598_cdf_ref_diag_b2';
+
+        /**
+         * CDF-B2 diagnostico: en el VIEW compara, para los 7 campos que lee beforeLoad, lo que
+         * devuelve el record.load actual contra scriptContext.newRecord y contra search.lookupFields.
+         * Solo lee y loguea ('DIAG-CDF-B2'); nunca corta el beforeLoad. Costo: 1 lookupFields.
+         */
+        function diagnosticoB2(scriptContext, recordTransaction, recType, recId) {
+            try {
+                const activo = runtime.getCurrentScript().getParameter({ name: PARAM_DIAG_B2 });
+                if (!(activo === true || activo === 'T')) return;
+
+                const campos = ['custbody_l598_cae', 'custbody_l598_trans_interna', 'custbody_l598_documento_xml_fe',
+                    'custbody_l598_sucursal', 'custbody_l598_tipo_comprobante', 'custbody_l598_serie_comprobante'];
+                if (recType == 'itemfulfillment') campos.push('shipstatus');
+
+                const leer = (rec, metodo, fieldId) => {
+                    try { return rec[metodo]({ fieldId: fieldId }); } catch (e) { return 'error: ' + e.message; }
+                };
+                let lookup = {};
+                try {
+                    lookup = search.lookupFields({ type: recType, id: recId, columns: campos });
+                } catch (e) {
+                    lookup = { error: e.message };
+                }
+
+                const nuevo = scriptContext.newRecord;
+                const filas = campos.map((fieldId) => {
+                    const loadValor = leer(recordTransaction, 'getValue', fieldId);
+                    const nuevoValor = leer(nuevo, 'getValue', fieldId);
+                    const loadTexto = leer(recordTransaction, 'getText', fieldId);
+                    const nuevoTexto = leer(nuevo, 'getText', fieldId);
+                    return {
+                        campo: fieldId,
+                        igualValor: JSON.stringify(loadValor) === JSON.stringify(nuevoValor),
+                        igualTexto: JSON.stringify(loadTexto) === JSON.stringify(nuevoTexto),
+                        load: [loadValor, loadTexto],
+                        newRecord: [nuevoValor, nuevoTexto],
+                        lookupFields: lookup.error ? 'error' : lookup[fieldId]
+                    };
+                });
+                const resumen = {
+                    clave: recType + ':' + recId,
+                    todosIguales: filas.every((f) => f.igualValor && f.igualTexto),
+                    lookupError: lookup.error || null,
+                    campos: filas
+                };
+                log.audit('DIAG-CDF-B2', JSON.stringify(resumen).substring(0, 3900));
+            } catch (e) {
+                log.error('DIAG-CDF-B2', 'Excepcion (el beforeLoad continua): ' + e.message);
+            }
+        }
 
         // DESVÍO DE DEPLOY #2: el original usa './L598 - Conexion Directa FE (CL).js' (relativa).
         // Ruta absoluta del (CL) en el File Cabinet; actualizar si se lo mueve. Ver header.
@@ -281,6 +338,9 @@
                         type: recType,
                         id: recId
                     });
+
+                    // CDF-B2: diagnostico de solo lectura (apagado por defecto). Antes del corte por shipstatus.
+                    diagnosticoB2(scriptContext, recordTransaction, recType, recId);
 
                     // revisar si es un remito y si su estado de entrega es distinto de entregado no puede proceder
                     const comprobarEstadoRemitoEnviado = currentScript.getParameter(PARAM_COMPROBAR_ESTADO_REMITO_ENVIADO);

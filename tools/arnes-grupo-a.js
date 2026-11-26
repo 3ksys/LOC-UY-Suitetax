@@ -534,3 +534,50 @@ console.log('\n=== ARI-A6 aplicarRubroPublicidad (parametro de publicidad vacio)
     fila(nombre, r(REV_A6.antes), r(REV_A6.despues));
   }
 }
+
+console.log('\n=== CDF-B2 diagnostico de solo lectura (diagnosticoB2) ===');
+{
+  // Archivo en disco (la funcion no existe antes). Cargador propio que captura log.audit.
+  const REV_B2 = 'WORKTREE';
+  const cargarConAudit = (inyectar) => {
+    let src = REV_B2 === 'WORKTREE' ? require('fs').readFileSync(FILE.cdf, 'utf8')
+      : execFileSync('git', ['show', `${REV_B2}:${FILE.cdf}`], { encoding: 'utf8', maxBuffer: 1 << 26 });
+    const idx = [...src.matchAll(/\n\s*return \{\s*\n/g)].pop().index;
+    src = src.slice(0, idx) + '\nglobalThis.__t={diagnosticoB2};\n' + src.slice(idx);
+    const logs = [];
+    const log = { debug() {}, audit(t, m) { logs.push(['audit', t, m]); }, error(t, m) { logs.push(['error', t, m]); } };
+    let factory; new Function('define', 'log', src)((_d, fn) => { factory = fn; }, log);
+    factory(...inyectar());
+    return { t: globalThis.__t, logs };
+  };
+  const valores = { custbody_l598_cae: ['', ''], custbody_l598_trans_interna: [false, 'F'], custbody_l598_documento_xml_fe: ['77', 'doc.xml'],
+    custbody_l598_sucursal: ['3', 'Casa central'], custbody_l598_tipo_comprobante: ['101', 'e-Ticket'], custbody_l598_serie_comprobante: ['5', 'A'], shipstatus: ['C', 'Enviado'] };
+  const mkRec = (sobre = {}) => { const v = Object.assign({}, valores, sobre); let escrituras = 0;
+    return { escrituras: () => escrituras, setValue() { escrituras++; }, getValue: ({ fieldId }) => v[fieldId][0], getText: ({ fieldId }) => v[fieldId][1] }; };
+  const lookupOk = (o) => Object.fromEntries(o.columns.map((c) => [c, c === 'custbody_l598_cae' || c === 'custbody_l598_trans_interna' ? valores[c][0] : [{ value: valores[c][0], text: valores[c][1] }]]));
+  const escenarios = [
+    ['apagado (invoice)', false, 'invoice', mkRec(), lookupOk],
+    ['prendido, invoice, todo igual', true, 'invoice', mkRec(), lookupOk],
+    ['prendido, remito (con shipstatus)', true, 'itemfulfillment', mkRec(), lookupOk],
+    ['prendido, newRecord con sucursal distinta', true, 'invoice', mkRec({ custbody_l598_sucursal: ['', ''] }), lookupOk],
+    ['prendido, lookupFields lanza', true, 'invoice', mkRec(), () => { throw new Error('INVALID_SEARCH'); }],
+    ['prendido, newRecord.getText lanza', true, 'invoice', Object.assign(mkRec(), { getText() { throw new Error('no disponible'); } }), lookupOk]
+  ];
+  for (const [nombre, activo, recType, nuevo, lookup] of escenarios) {
+    let lookups = 0; const cargado = mkRec();
+    const search = { lookupFields: (o) => { lookups++; return lookup(o); } };
+    const runtime = { getCurrentScript: () => ({ getParameter: () => activo }) };
+    const { t, logs } = cargarConAudit(() => [{}, search, {}, runtime, {}, {}, {}, {}, {}, {}, {}]);
+    let lanzo = false;
+    try { t.diagnosticoB2({ newRecord: nuevo }, cargado, recType, 9); } catch (e) { lanzo = true; }
+    const audit = logs.find((l) => l[0] === 'audit');
+    const resumen = audit ? JSON.parse(audit[2]) : null;
+    fila(nombre, `lanza=${lanzo} escrituras=${cargado.escrituras() + nuevo.escrituras()} lookups=${lookups}`,
+      resumen ? `todosIguales=${resumen.todosIguales} campos=${resumen.campos.length} lookupError=${resumen.lookupError}` : `sin log (${logs.length} logs)`);
+  }
+  // Un ejemplo completo del log, para ver el formato
+  const search = { lookupFields: (o) => lookupOk(o) };
+  const { t, logs } = cargarConAudit(() => [{}, search, {}, { getCurrentScript: () => ({ getParameter: () => true }) }, {}, {}, {}, {}, {}, {}, {}]);
+  t.diagnosticoB2({ newRecord: mkRec() }, mkRec(), 'itemfulfillment', 9);
+  console.log('   ejemplo:', logs[0][2].slice(0, 420) + '...');
+}
