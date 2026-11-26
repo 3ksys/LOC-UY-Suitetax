@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Arnes de verificacion de los Grupo A aplicados (TRS-A6, CRT-A1/A2/A3/A6/A8/A11, CDF-A2) y de ARI-B5.
+// Arnes de verificacion de los Grupo A aplicados (TRS-A6, CRT-A1/A2/A3/A6/A8/A11, CDF-A2), de ARI-B5 y de TRS-D1 (afterSubmit HEAD vs WORKTREE).
 // Ejecuta las funciones REALES de cada _REF, en dos revisiones de git (antes/despues),
 // con N/search, N/record, N/runtime, N/email, etc. simulados. NO toca la cuenta.
 //
@@ -324,5 +324,89 @@ console.log('\n=== ARI-B5 getRubrosIVA (.array de searchSavedPro en lugar de get
     const a = r(REV_B5.antes), d = r(REV_B5.despues);
     console.log(' ' + nombre + (a === d ? '  [IGUAL]' : '  [CAMBIA]'));
     if (a !== d || filas.length < 5) { console.log('   antes  :', a.slice(0, 220)); console.log('   despues:', d.slice(0, 220)); }
+  }
+}
+
+console.log('\n=== TRS-D1 afterSubmit (dueño único de codigo/tasa de impuesto) ===');
+{
+  // antes HEAD, despues WORKTREE. Corre el afterSubmit REAL con un registro simulado.
+  // Esperado: la unica diferencia son las escrituras de custcol_l598_codigo/tasa_impuesto en 'item'.
+  const REV_D1 = { antes: 'HEAD', despues: 'WORKTREE' };
+  const COLS_TC = ['custcol_l598_codigo_impuesto', 'custcol_l598_tasa_impuesto'];
+  // Saved searches: dependen del tax code para que ind_facturacion / cod_perc_ret_cred lo reflejen.
+  const SS = {
+    customsearch_l598_cod_impuestos: [['TC1', 'IF-1', 'P-1', 'T', 'F'], ['TC2', 'IF-2', 'P-2', 'F', 'F'], ['TCS', 'IF-S', 'P-S', 'T', 'F']],
+    customsearch_l598_articulos: [['A', 'Art A', 'UN'], ['B', 'Art B', 'KG'], ['G', 'Grupo G', 'UN'], ['D', 'Descuento', ''], ['IC', 'Costo', 'UN']],
+    customsearch_l598_timebill: [['TB1', 'T1', 'Hora', 'HR']]
+  };
+  function correr(rev, recType, sublistas, cuerpo) {
+    const ops = []; const errores = [];
+    const lineas = JSON.parse(JSON.stringify(sublistas));
+    // Linea fuera de rango: se simula la excepcion de NetSuite.
+    const fuera = (s, l) => { if (!lineas[s] || l < 0 || l >= lineas[s].length) throw new Error(`SSS_INVALID_SUBLIST_OPERATION ${s}[${l}]`); };
+    const reg = {
+      getValue: (o) => cuerpo[o.fieldId],
+      setValue: (o) => { ops.push(['setValue', o.fieldId, o.value]); cuerpo[o.fieldId] = o.value; },
+      getLineCount: (o) => (lineas[o.sublistId] || []).length,
+      getSublistValue: (...a) => { const [s, f, l] = typeof a[0] === 'object' ? [a[0].sublistId, a[0].fieldId, a[0].line] : a; fuera(s, l); return lineas[s][l][f]; },
+      setSublistValue: (...a) => { const [s, f, l, v] = typeof a[0] === 'object' ? [a[0].sublistId, a[0].fieldId, a[0].line, a[0].value] : a; fuera(s, l); ops.push(['setSublistValue', s, f, l, v]); lineas[s][l][f] = v; },
+      save: (o) => { ops.push(['save', JSON.stringify(o)]); return 77; }
+    };
+    const record = { load: () => reg };
+    const search = {
+      Operator: { IS: 'is', ANYOF: 'anyof' }, createFilter: (o) => o,
+      create: (o) => ({ run: () => ({ getRange: () => (o.columns ? [{ getValue: () => true }] : []) }) }),
+      load: ({ id }) => {
+        const s = { filters: [] };
+        s.run = () => ({ getRange: ({ start }) => {
+          const vals = [].concat(s.filters[0].values).map(String);
+          const col = id === 'customsearch_l598_timebill' ? 1 : 0;
+          const filas = start > 0 ? [] : SS[id].filter((f) => vals.includes(String(f[col])));
+          return filas.map((f) => ({ columns: f.map((_, i) => 'c' + i), getValue: (c) => f[Number(c.name.slice(1))] }));
+        } });
+        return s;
+      }
+    };
+    const runtime = { getCurrentScript() { return { getParameter() { return null; } }; } };
+    const log = { debug() {}, audit() {}, error(a, b) { errores.push(typeof a === 'object' ? a.title + ': ' + a.details : a + ': ' + b); } };
+    const t = cargar('trs', rev, ['afterSubmit'], () => [log, search, runtime, record, { isEmpty }]).t;
+    let excepcion = null;
+    try {
+      t.afterSubmit({ newRecord: { id: '77', type: recType }, type: 'edit', UserEventType: { DELETE: 'delete', CREATE: 'create', EDIT: 'edit', COPY: 'copy' } });
+    } catch (e) { excepcion = e.message; }
+    return { ops, errores, excepcion };
+  }
+  const it = (item, ref, extra) => Object.assign({ item, itemtype: 'InvtPart', taxdetailsreference: ref, custcol_l598_codigo_impuesto: '', custcol_l598_tasa_impuesto: '', lineuniquekey: 'k' + item + ref }, extra);
+  const td = (ref, code, rate) => ({ taxdetailsreference: ref, taxcode: code, taxrate: rate });
+  const TD = [td('r0', 'TC1', 22), td('r1', 'TC2', 10)];
+  const cuerpo = () => ({ total: 1500.5, subsidiary: '3', custbody_l598_trans_exportacion: 'F' });
+  const escenarios = [
+    ['a) items simples con td', 'invoice', { item: [it('A', 'r0'), it('B', 'r1')], taxdetails: TD }],
+    ['b) grupo (Group + ingroup + EndGroup)', 'invoice', { item: [it('G', '', { itemtype: 'Group' }), it('A', 'r0', { ingroup: 'T' }), it('B', 'r1', { ingroup: true }), it('', '', { itemtype: 'EndGroup' })], taxdetails: TD }],
+    ['c) Discount despues de un item', 'invoice', { item: [it('A', 'r0'), it('D', 'rd', { itemtype: 'Discount' })], taxdetails: TD }],
+    ['d) item sin td (no Discount) con valor guardado', 'invoice', { item: [it('A', 'r0'), it('B', 'rX', { custcol_l598_codigo_impuesto: 'TCS', custcol_l598_tasa_impuesto: 5 })], taxdetails: TD }],
+    ['e) guardado distinto del td (+ Discount)', 'invoice', { item: [it('A', 'r0', { custcol_l598_codigo_impuesto: 'TCS', custcol_l598_tasa_impuesto: 5 }), it('D', 'rd', { itemtype: 'Discount', custcol_l598_codigo_impuesto: 'TCS' })], taxdetails: TD }],
+    ['f) lineas time / itemcost / expense', 'invoice', { item: [it('A', 'r0')], taxdetails: TD,
+      time: [{ apply: 'T', item: 'T1', doc: 'TB1', custcol_l598_codigo_impuesto: 'TC2', lineuniquekey: 't0' }, { apply: 'F', item: 'T1', doc: 'TB2', custcol_l598_codigo_impuesto: 'TC1' }],
+      itemcost: [{ apply: 'T', item: 'IC', custcol_l598_codigo_impuesto: 'TC1' }], expense: [{ account: '9', custcol_l598_codigo_impuesto: 'TC1' }] }],
+    ['g) taxdetails vacio (valores guardados)', 'invoice', { item: [it('A', 'r0', { custcol_l598_codigo_impuesto: 'TCS' }), it('B', 'r1')], taxdetails: [] }],
+    ['h) salesorder (early return)', 'salesorder', { item: [it('A', 'r0')], taxdetails: TD }],
+    ['i) ingroup en linea 0 (excepcion -> catch)', 'invoice', { item: [it('A', 'r0', { ingroup: 'T' }), it('B', 'r1')], taxdetails: TD }],
+    ['j) Discount en linea 0 + creditmemo con apply', 'creditmemo', { item: [it('D', 'rd', { itemtype: 'Discount', custcol_l598_codigo_impuesto: 'TCS' }), it('A', 'r0')], taxdetails: TD,
+      apply: [{ apply: 'T', internalid: '501' }, { apply: 'F', internalid: '502' }] }],
+    ['k) Discount tras Discount, td duplicado', 'invoice', { item: [it('A', 'r1'), it('D', 'rd', { itemtype: 'Discount' }), it('D', 'rd', { itemtype: 'Discount' })], taxdetails: [td('r1', 'TC2', 10), td('r1', 'TC1', 22)] }]
+  ];
+  const esTC = (o) => o[0] === 'setSublistValue' && o[1] === 'item' && COLS_TC.includes(o[2]);
+  for (const [nombre, recType, sublistas] of escenarios) {
+    const a = correr(REV_D1.antes, recType, sublistas, cuerpo()), d = correr(REV_D1.despues, recType, sublistas, cuerpo());
+    const J = (r, filtrar) => JSON.stringify({ ops: filtrar ? r.ops.filter((o) => !esTC(o)) : r.ops, errores: r.errores, excepcion: r.excepcion });
+    const veredicto = J(a) === J(d) ? '[IGUAL]' : J(a, true) === J(d) ? '[IGUAL salvo escrituras codigo/tasa]' : '[DIFERENCIA]';
+    console.log(' ' + nombre + '  ' + veredicto);
+    const otras = (r) => r.ops.filter((o) => !esTC(o)).map((o) => o.slice(1).join(' ')).join(' ; ');
+    console.log('   otras escrituras:', otras(a));
+    if (a.ops.some(esTC)) console.log('   codigo/tasa (antes):', a.ops.filter(esTC).map((o) => `${o[2].slice(12)}[${o[3]}]=${o[4]}`).join(' '));
+    if (a.errores.length) console.log('   log.error:', a.errores.length, a.errores.map((e) => e.slice(0, 70)).join(' | '));
+    if (a.excepcion) console.log('   excepcion:', a.excepcion);
+    if (veredicto === '[DIFERENCIA]') { console.log('   antes  :', J(a, true)); console.log('   despues:', J(d)); process.exitCode = 1; }
   }
 }

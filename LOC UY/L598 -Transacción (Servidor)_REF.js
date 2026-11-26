@@ -8,6 +8,12 @@
 Localizaciones Uruguay V2016 - SCRIPTS SERVER SIDE
 3KSYS SRL Argentina
 
+TRS-D1 (aplicado, Opcion B) - dueno unico de custcol_l598_codigo_impuesto y
+custcol_l598_tasa_impuesto en 'item': `L598 - Seteo de Tax Codes`. Este script ya
+no las escribe; el afterSubmit las resuelve en memoria con el mismo algoritmo
+(resolverCodigoImpuestosLineas) para calcular indicador de facturacion y codigo
+de percepcion/retencion. Las demas sublistas siguen leyendo el valor guardado.
+
 */
 
 define(["N/log", "N/search", "N/runtime", "N/record", "L598/utilities"],
@@ -1042,7 +1048,7 @@ define(["N/log", "N/search", "N/runtime", "N/record", "L598/utilities"],
      * colateral; ahora se declaran e inicializan aca y se devuelven. El cuerpo del
      * recorrido no cambio ni una linea.
      */
-    function recolectarLineasDeSublistas(objRecord, tipoSublistas) {
+    function recolectarLineasDeSublistas(objRecord, tipoSublistas, codigosResueltos) {
 
       const proceso = 'recolectarLineasDeSublistas';
       const arrayLines = [];
@@ -1076,11 +1082,8 @@ define(["N/log", "N/search", "N/runtime", "N/record", "L598/utilities"],
             line: i,
           });
 
-          const codImpuesto = objRecord.getSublistValue({
-            sublistId: tipoSublistaConsultar,
-            fieldId: 'custcol_l598_codigo_impuesto',
-            line: i,
-          });
+          // TRS-D1: valor resuelto en memoria para 'item'; el guardado para el resto.
+          const codImpuesto = leerCodigoImpuesto(objRecord, tipoSublistaConsultar, i, codigosResueltos);
 
           log.debug(proceso, `codImpuesto: ${codImpuesto}`);
 
@@ -1103,11 +1106,7 @@ define(["N/log", "N/search", "N/runtime", "N/record", "L598/utilities"],
                   line: i,
                 });
 
-                objLine.TaxCode = objRecord.getSublistValue({
-                  sublistId: tipoSublistaConsultar,
-                  fieldId: 'custcol_l598_codigo_impuesto',
-                  line: i,
-                });
+                objLine.TaxCode = leerCodigoImpuesto(objRecord, tipoSublistaConsultar, i, codigosResueltos);
 
                 objLine.lineKey = objRecord.getSublistValue({
                   sublistId: tipoSublistaConsultar,
@@ -1477,7 +1476,7 @@ define(["N/log", "N/search", "N/runtime", "N/record", "L598/utilities"],
      * campos fiscales, asi que cualquier reacomodo aca es exactamente lo que la
      * caracterizacion byte a byte tiene que descartar.
      */
-    function escribirColumnasDeLineas(objRecord, tipoSublistas, arrayFinal, comprobanteExportacion, recId) {
+    function escribirColumnasDeLineas(objRecord, tipoSublistas, arrayFinal, comprobanteExportacion, recId, codigosResueltos) {
 
       for (let subListaContador = 0; subListaContador < tipoSublistas.length; subListaContador++) {
         const tipoSublistaConsultar = tipoSublistas[subListaContador];
@@ -1501,11 +1500,8 @@ define(["N/log", "N/search", "N/runtime", "N/record", "L598/utilities"],
             line: i,
           });
 
-          let transCodImpuesto = objRecord.getSublistValue({
-            sublistId: tipoSublistaConsultar,
-            fieldId: 'custcol_l598_codigo_impuesto',
-            line: i,
-          });
+          // TRS-D1: valor resuelto en memoria para 'item'; el guardado para el resto.
+          let transCodImpuesto = leerCodigoImpuesto(objRecord, tipoSublistaConsultar, i, codigosResueltos);
 
 
           if (itemType != 'EndGroup') {
@@ -2023,9 +2019,13 @@ define(["N/log", "N/search", "N/runtime", "N/record", "L598/utilities"],
           // INICIO - Asignar indicador de Facturacion por lineas
           const comprobanteExportacion = objRecord.getValue({ fieldId: 'custbody_l598_trans_exportacion' });
 
+          // TRS-D1: corre ANTES de resolver los codigos y no lee custcol_l598_codigo_impuesto
+          // (solo total/subsidiary), igual que cuando corria antes del seteo.
           escribirMontoEscrito(objRecord, recType, recId);
 
-          setearCodigoImpuestosLineas(objRecord);
+          // TRS-D1: TRS ya no escribe codigo/tasa de impuesto (dueno unico: Seteo de Tax Codes).
+          // Se resuelven en memoria con el mismo algoritmo y los leen las dos pasadas de abajo.
+          const codigosResueltos = resolverCodigoImpuestosLineas(objRecord);
 
           // TRS-B4: acá había un loop cuyo único cuerpo era un log.debug, y que hacía
           // 2 getSublistValue por línea sólo para armar el mensaje. Se eliminó completo:
@@ -2036,7 +2036,7 @@ define(["N/log", "N/search", "N/runtime", "N/record", "L598/utilities"],
           const tipoSublistas = ['item', 'itemcost', 'expcost', 'time'];
 
           // TRS-D4: 1ª pasada extraida a recolectarLineasDeSublistas().
-          const { arrayLines, arrayItem, arrayItemTime, arrayTaxCodes } = recolectarLineasDeSublistas(objRecord, tipoSublistas);
+          const { arrayLines, arrayItem, arrayItemTime, arrayTaxCodes } = recolectarLineasDeSublistas(objRecord, tipoSublistas, codigosResueltos);
 
 
 
@@ -2061,7 +2061,7 @@ define(["N/log", "N/search", "N/runtime", "N/record", "L598/utilities"],
           //FIN - AL ARRAY DE LINEAS UNICO SE LE AGREGA INFORMACION ADICIONAL DEL CODIGO DE IMPUESTO ASOCIADO AL MISMO
 
 
-          escribirColumnasDeLineas(objRecord, tipoSublistas, arrayFinal, comprobanteExportacion, recId);
+          escribirColumnasDeLineas(objRecord, tipoSublistas, arrayFinal, comprobanteExportacion, recId, codigosResueltos);
         }
         // FIN - manejo de datos a nivel de lineas
 
@@ -2109,9 +2109,26 @@ define(["N/log", "N/search", "N/runtime", "N/record", "L598/utilities"],
     }
 
 
-    const setearCodigoImpuestosLineas = (objRecord) => {
+    /**
+     * TRS-D1 — Era setearCodigoImpuestosLineas, que escribia custcol_l598_codigo_impuesto
+     * y custcol_l598_tasa_impuesto en 'item'. El dueno unico de esas columnas es
+     * `L598 - Seteo de Tax Codes`; aca solo se resuelven en memoria, con el mismo
+     * algoritmo (indice de taxdetails, Group, Discount desde la linea anterior ya
+     * resuelta), y se devuelven como Map linea -> { taxCode, taxRate }.
+     *
+     * Las lineas sin resolver no entran al Map: quien lee usa el valor guardado,
+     * que es lo que veia antes (la linea quedaba sin escribir). Ante una excepcion
+     * se devuelve lo resuelto hasta ese punto, como quedaban las escrituras previas.
+     * `proceso` conserva el nombre anterior para que los log.error no cambien.
+     */
+    const resolverCodigoImpuestosLineas = (objRecord) => {
 
       const proceso = 'setearCodigoImpuestosLineas';
+      const codigosResueltos = new Map();
+      // Valor vigente de una linea: el resuelto si existe, si no el guardado.
+      const vigente = (line, fieldId, clave) => (codigosResueltos.has(line)
+        ? codigosResueltos.get(line)[clave]
+        : objRecord.getSublistValue('item', fieldId, line));
 
       try {
         log.debug(proceso, `INICIO - setearcodigoImpuestosLineas`);
@@ -2157,8 +2174,7 @@ define(["N/log", "N/search", "N/runtime", "N/record", "L598/utilities"],
 
             if (taxDetail) {
 
-              objRecord.setSublistValue('item', 'custcol_l598_codigo_impuesto', i, taxDetail.taxCode);
-              objRecord.setSublistValue('item', 'custcol_l598_tasa_impuesto', i, taxDetail.taxRate);
+              codigosResueltos.set(i, { taxCode: taxDetail.taxCode, taxRate: taxDetail.taxRate });
 
               if (!l598isEmpty(itemInGroup) && (esVerdadero(itemInGroup))) {
 
@@ -2166,19 +2182,17 @@ define(["N/log", "N/search", "N/runtime", "N/record", "L598/utilities"],
                 const itemTypeItemBefore = objRecord.getSublistValue('item', 'itemtype', beforeLine);
 
                 if (itemTypeItemBefore == 'Group') {
-                  objRecord.setSublistValue('item', 'custcol_l598_codigo_impuesto', beforeLine, taxDetail.taxCode);
-                  objRecord.setSublistValue('item', 'custcol_l598_tasa_impuesto', beforeLine, taxDetail.taxRate);
+                  codigosResueltos.set(beforeLine, { taxCode: taxDetail.taxCode, taxRate: taxDetail.taxRate });
                 }
               }
             } else if (itemType == 'Discount' && i > 0) {
               // Verificacion de si es mayor a la primera posicion para verificar si es descuento.
               // Esto se realiza porque el descuento no se refleja en el tax details.
 
-              const taxCodeLineItemBefore = objRecord.getSublistValue('item', 'custcol_l598_codigo_impuesto', i - 1);
-              const taxRateLineItemBefore = objRecord.getSublistValue('item', 'custcol_l598_tasa_impuesto', i - 1);
+              const taxCodeLineItemBefore = vigente(i - 1, 'custcol_l598_codigo_impuesto', 'taxCode');
+              const taxRateLineItemBefore = vigente(i - 1, 'custcol_l598_tasa_impuesto', 'taxRate');
 
-              objRecord.setSublistValue('item', 'custcol_l598_codigo_impuesto', i, taxCodeLineItemBefore);
-              objRecord.setSublistValue('item', 'custcol_l598_tasa_impuesto', i, taxRateLineItemBefore);
+              codigosResueltos.set(i, { taxCode: taxCodeLineItemBefore, taxRate: taxRateLineItemBefore });
 
             } else {
               log.error(proceso, `No se encuentra resultado de tax reference y tax code en la linea de articulos nro: ${i} / taxDetailsReference: ${taxDetailReferenceItem}, verifique por favor.`);
@@ -2192,6 +2206,19 @@ define(["N/log", "N/search", "N/runtime", "N/record", "L598/utilities"],
       } catch (error) {
         log.error(proceso, `Error NetSuite Excepcion en Setear Codigos de Impuestos Tax Codes - detalles: ${error.message}`);
       }
+
+      return codigosResueltos;
+    }
+
+    /**
+     * TRS-D1 — Codigo de impuesto de una linea para las dos pasadas del afterSubmit:
+     * en 'item' el resuelto en memoria si existe; en el resto, o sin resolver, el guardado.
+     */
+    function leerCodigoImpuesto(objRecord, sublistId, line, codigosResueltos) {
+      if (sublistId == 'item' && codigosResueltos.has(line)) {
+        return codigosResueltos.get(line).taxCode;
+      }
+      return objRecord.getSublistValue({ sublistId: sublistId, fieldId: 'custcol_l598_codigo_impuesto', line: line });
     }
 
     //function l598beforeLoadTransaction(type) {
