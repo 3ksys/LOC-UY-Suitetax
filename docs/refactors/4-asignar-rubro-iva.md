@@ -151,7 +151,7 @@ Sin argumento de equivalencia no trivial: `var`→`const/let` (el `var i` reutil
 - **ARI-A2 — Guard faltante en publicidad ítems (159-161):** corregirlo es un bugfix (cambia el comportamiento del caso de fallo: hoy aborta y pierde todo el seteo; con fix, continúa). → **aprobado por Tekiio y aplicado 2026-10-14.** Baja probabilidad de disparo en `vendorbill` normal, pero se agrava con >1000 ítems (ARI-B3).
 - **ARI-A3 — Sobrescritura incondicional:** decidir con negocio si se reinstaura el guard comentado (315) y si la limpieza con `''` (349) es intencional.
 - **ARI-A4 — Guard `idRubroIVA` vs valor `rubroIVAEquivalente` en ventas (339 vs 367-371):** validar con datos reales de las SS si existen mapeos con rubro sin equivalente.
-- **ARI-A5 / ARI-A6:** confirmar intencionalidad de `ignoreMandatoryFields:true` (224) y agregar validación del parámetro de publicidad (30).
+- **ARI-A5 / ARI-A6:** confirmar intencionalidad de `ignoreMandatoryFields:true` (224) y agregar validación del parámetro de publicidad (30). → **ARI-A6 aplicado 2026-11-26 (`d5cadf5`)** según Producto: con el parámetro vacío, `aplicarRubroPublicidad` registra `log.error` y no escribe. ARI-A5 sigue pendiente de Producto.
 
 > 📋 **Registrados (2026-09-15).** `ARI-A1`…`ARI-A6`, más el 🔴 `ARI-B4` del §3, tienen fila propia en [registro-aprobaciones.md](../registro-aprobaciones.md), todos en estado ⏳ Pendiente. **Ninguno se presentó formalmente a Tekiio todavía.** ⚠️ `ARI-A1` no se pide suelto: es parte de la decisión única de entry point junto con `STC-A1`, `TRS-A1` y `CRT-A13`, y además su viabilidad depende de `STC-A1` (ver §5).
 

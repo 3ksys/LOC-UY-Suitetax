@@ -510,8 +510,8 @@ console.log('\n=== TRS-A1 diagnostico (solo lectura) ===');
 
 console.log('\n=== ARI-A6 aplicarRubroPublicidad (parametro de publicidad vacio) ===');
 {
-  // antes HEAD, despues archivo en disco.
-  const REV_A6 = { antes: 'HEAD', despues: 'WORKTREE' };
+  // antes d5cadf5~1, despues d5cadf5.
+  const REV_A6 = { antes: 'd5cadf5~1', despues: 'd5cadf5' };
   const escenarios = [
     ['vendorbill con parametro "505"', 'vendorbill', '505'],
     ['vendorbill con parametro vacio', 'vendorbill', ''],
