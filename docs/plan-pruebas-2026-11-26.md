@@ -1,0 +1,127 @@
+# Plan de pruebas — subida del 2026-11-26
+
+**Alcance:** los 4 `_REF` tocados entre el 25 y el 26/11/2026 (commit de referencia `991a8e6`, rama `refactorizacion_code_scripts`).
+**Puntos:** CRT-A9, CRT-B1 (limpieza), ARI-B5, ARI-A6, TRS-D1, TRS-A1 (paso 1, diagnóstico) y CDF-B2 (diagnóstico).
+**Procedimiento general:** [carga y deploy de scripts](carga-y-deploy-de-scripts.md). Todo se prueba con el usuario de Mobeats y los `_REF` en `Testing`.
+
+---
+
+## 1. Scripts involucrados
+
+| Script `_REF` | Archivo (File Cabinet) | Script record | Puntos | Deployments existentes (Testing) |
+|---|---|---|---|---|
+| `L598 - Calcular Retenciones (SS)V2_REF.js` | 15573 | 707 `customscript_l598_calc_ret_ss_ref` | CRT-A9, CRT-B1 | Vendor Bill (353), Vendor Credit (354), URU-Retención (355), URU-Resguardo (356) |
+| `L598 - Asignar Rubro IVA_REF.js` | 15572 | `customscript_l598_asignar_rubro_iva_ref` | ARI-B5, ARI-A6 | `customdeploy_l598_ari_ref_vendorbill`, `_vendorcredit` |
+| `L598 -Transacción (Servidor)_REF.js` | 15552 | `customscript_l598_transaccion_serv_ref` | TRS-D1, TRS-A1 (diag.) | `customdeploy_l598_trs_ref_vendorbill`, `_vendorcredit`, `_salesorder` — **falta Invoice** |
+| `L598 - Conexion Directa FE (SS)_REF.js` | 15574 | 706 `customscript_l598_cdf_ss_ref` | CDF-B2 (diag.) | `customdeploy_l598_cdf_ref_itemfulfill` (352) — **falta Invoice (opcional)** |
+
+---
+
+## 2. Instalación
+
+### 2.1 Reemplazar los archivos
+
+Carpeta `SuiteScripts > Refactor LOC URU - Mobeats`, sobre el mismo id. Verificar tamaño y SHA-256 contra el repo (`991a8e6`):
+
+| Archivo | Bytes | SHA-256 (primeros 16) | ✔ |
+|---|---|---|---|
+| `L598 - Calcular Retenciones (SS)V2_REF.js` | 137.068 | `7bba9f524a8f40df` | [ ] |
+| `L598 - Asignar Rubro IVA_REF.js` | 30.396 | `58dd29784c07fe7f` | [ ] |
+| `L598 -Transacción (Servidor)_REF.js` | 99.503 | `92a20e1c4fac61bd` | [ ] |
+| `L598 - Conexion Directa FE (SS)_REF.js` | 374.991 | `e0bf5d1e9226f97f` | [ ] |
+
+> Los bytes corresponden a la copia de trabajo local (fin de línea CRLF). Si se sube desde otra copia, recalcular.
+
+- [ ] Reabrir cada script record y confirmar que los entry points no cambiaron.
+
+### 2.2 Parámetros de diagnóstico (nuevos)
+
+Con **`New Parameter`** (no el editor en línea), tipo **Checkbox**, **desmarcados** por defecto:
+
+- [ ] `custscript_l598_trs_diag_a1_ref` en el script de Transacción (Servidor) `_REF`.
+- [ ] `custscript_l598_cdf_ref_diag_b2` en el script 706 (Conexion Directa FE `_REF`).
+
+Si el parámetro no existe o está desmarcado, el diagnóstico no corre.
+
+### 2.3 Deployments de Invoice (nuevos)
+
+Copiar la configuración del deployment original de Invoice (`Event Type`, `Execute As Role`, `Log Level`, valores de parámetros), con `Status = Testing` y audiencia solo Mobeats:
+
+- [ ] `customdeploy_l598_trs_ref_invoice` (necesario para TRS-D1 y TRS-A1: los grupos y descuentos están en ventas).
+- [ ] `customdeploy_l598_cdf_ref_invoice` (opcional: solo para el diagnóstico de CDF-B2 en facturas).
+
+### 2.4 Verificaciones previas a TRS-D1
+
+- [ ] **El original de Transacción (Servidor) no corre en Invoice para el usuario de Mobeats** (audiencia de sus deployments). Si corre, escribe los códigos de impuesto y tapa el efecto de TRS-D1.
+- [ ] **Seteo de Tax Codes corre en Invoice para el usuario de Mobeats.** Con TRS-D1 es el único que escribe `custcol_l598_codigo_impuesto` / `_tasa_impuesto`. En Vendor Bill se encontró que su original corre solo para Administrador ([caracterización STC](caracterizacion/1-seteo-de-tax-codes.md)). Si en Invoice pasa lo mismo, usar el deployment de Invoice del `_REF` de STC; si no, las columnas quedan vacías por la prueba, no por el cambio.
+
+---
+
+## 3. Pruebas por punto
+
+Por cada prueba anotar: número e id interno de la transacción, hora, rol y el id de los logs del `_REF` en **Script Execution Logs** (el proceso lleva el sufijo `[REF]`).
+
+### CRT-A9 y CRT-B1 — Calcular Retenciones
+
+| # | Caso | Resultado esperado | Transacción / log | ✔ |
+|---|---|---|---|---|
+| C1 | Crear un URU-Resguardo nuevo desde una factura de compra con retenciones | `custbody_l598_resguardo_ret_det_json` cargado, misma estructura (`col0`…`col10`) que un resguardo anterior; sin log "Excepcion grabando transaccion" | | [ ] |
+| C2 | Misma corrida, revisar el log completo | Sin errores nuevos (CRT-B1 solo borró líneas comentadas) | | [ ] |
+
+### ARI-B5 y ARI-A6 — Asignar Rubro IVA
+
+| # | Caso | Resultado esperado | Transacción / log | ✔ |
+|---|---|---|---|---|
+| A1 | Vendor Bill con una línea de ítem y una de gasto | `URU-RUBRO IVA` y su equivalente iguales a la caracterización previa (505 / 502) | | [ ] |
+| A2 | Vendor Bill con un ítem de publicidad, parámetro `custscript_l598_rubro_publicidad_ref` cargado | La línea de publicidad recibe el rubro del parámetro (sin cambios) | | [ ] |
+| A3 | Vaciar el parámetro en `customdeploy_l598_ari_ref_vendorbill`, repetir A2 | El rubro IVA de la línea de publicidad **no se borra**; log.error "Parametro ... vacio en el deployment" | | [ ] |
+| A4 | **Volver a cargar el valor del parámetro** | Deployment igual al original | | [ ] |
+
+### TRS-D1 — Transacción (Servidor)
+
+Requiere 2.3 y 2.4. Comparar contra una invoice con la misma estructura guardada con el original.
+
+| # | Caso | Resultado esperado | Transacción / log | ✔ |
+|---|---|---|---|---|
+| T1 | Invoice con ítems simples | Columnas de código y tasa correctas (las escribe STC); `ind_facturacion`, `cod_perc_ret_cred` y monto en letras iguales al original | | [ ] |
+| T2 | Invoice con un grupo de ítems | Encabezado del grupo y miembros con código y tasa; mismos `ind_facturacion` que el original | | [ ] |
+| T3 | Invoice con un ítem de descuento después de un ítem | El descuento hereda código y tasa de la línea anterior; resto igual al original | | [ ] |
+| T4 | Log del `_REF` | Sin `setSublistValue` de código/tasa desde Transacción; sin errores nuevos | | [ ] |
+
+### TRS-A1 (paso 1) — diagnóstico
+
+Marcar `custscript_l598_trs_diag_a1_ref` solo durante la ventana de prueba (~50 GU extra por guardado). Se leen los logs `DIAG-TRS-A1 beforeSubmit` y `DIAG-TRS-A1 afterSubmit`.
+
+| # | Caso | Pregunta que responde | Transacción / log | ✔ |
+|---|---|---|---|---|
+| D1 | Invoice: alta por UI | ¿Están los taxdetails en beforeSubmit? | | [ ] |
+| D2 | Invoice: edición sin cambios | Ídem | | [ ] |
+| D3 | Invoice: edición cambiando cantidad y artículo | Ídem | | [ ] |
+| D4 | Creditmemo: alta | Ídem | | [ ] |
+| D5 | Invoice con descuento de cabecera, envío y total con 1 decimal | Pregunta 10: ¿`total` y monto en letras iguales entre beforeSubmit y afterSubmit? | | [ ] |
+| D6 | Creditmemo aplicada a una factura: alta y edición | ¿Hace falta el toggle de aplicaciones? Comparar `apply` y que las aplicaciones queden intactas | | [ ] |
+| D7 | Invoice con un grupo cuyos miembros tienen tax codes distintos | Caso 3K (§4 de la [propuesta TRS-D1](propuestas/TRS-D1-dueno-unico-tax-codes.md)): código guardado aplanado vs resuelto; `ind_facturacion` y `cod_perc_ret_cred` iguales a afterSubmit | | [ ] |
+| D8 | **Desmarcar el parámetro** | — | | [ ] |
+
+### CDF-B2 — diagnóstico
+
+Marcar `custscript_l598_cdf_ref_diag_b2` (1 `lookupFields` extra por VIEW). Se lee el log `DIAG-CDF-B2`.
+
+| # | Caso | Resultado esperado | Transacción / log | ✔ |
+|---|---|---|---|---|
+| F1 | Abrir en VIEW un remito enviado | `todosIguales: true`; formato de `shipstatus` en `lookupFields` | | [ ] |
+| F2 | Abrir en VIEW un remito no enviado | `todosIguales: true`; el log sale aunque el beforeLoad corte después | | [ ] |
+| F3 | (opcional, requiere deployment de Invoice) Factura sin CAE | `todosIguales: true` | | [ ] |
+| F4 | (opcional) Factura con CAE | `todosIguales: true` | | [ ] |
+| F5 | **Desmarcar el parámetro** | — | | [ ] |
+
+Si `todosIguales` es `true` en todos los casos, CDF-B2 se aplica leyendo de `scriptContext.newRecord`, sin `lookupFields`.
+
+---
+
+## 4. Cierre
+
+- [ ] Parámetros de diagnóstico desmarcados.
+- [ ] Resultados y ids registrados en las bitácoras de cada script.
+- [ ] Planilla: CRT-A9, ARI-B5, ARI-A6 y TRS-D1 → "Aplicado"; TRS-A1 y CDF-B2 → "En diagnóstico".
+- [ ] Logs `DIAG-TRS-A1` y `DIAG-CDF-B2` exportados para el análisis.
